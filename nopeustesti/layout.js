@@ -1,13 +1,18 @@
 /* Width drives desired size; available height caps it to keep the layout on screen. */
 const GAME_LAYOUT = {
-  landscape: { maxLayoutAspectRatio: 2.2, screenWidth: 50, screenAspectRatio: 538 / 212, buttonToScreen: .37, boltToScreen: 0.08, screenBottomAnchor: 50, minScreenButtonGap: 5, sidePadding: 3, bottomPadding: 5, buttonGap: 0 },
-  portrait:  { maxLayoutAspectRatio: 0.8, screenWidth: 85, screenAspectRatio: 538 / 212, buttonToScreen: 0.55, boltToScreen: 0.08, screenBottomAnchor: 40, minScreenButtonGap: 5, sidePadding: 5, bottomPadding: 8, buttonGap: 2 },
-  bolts: { inset: 5 }
+  landscape: { maxLayoutAspectRatio: 2.2, screenWidth: 50, screenAspectRatio: 538 / 212, buttonToScreen: .37, screenBottomAnchor: 50, minScreenButtonGap: 1, sidePadding: 3, bottomPadding: 0, buttonGap: 0 },
+  portrait:  { maxLayoutAspectRatio: 0.8, screenWidth: 85, screenAspectRatio: 538 / 212, buttonToScreen: 0.55, screenBottomAnchor: 40, minScreenButtonGap: 1, sidePadding: 5, bottomPadding: 8, buttonGap: 2 },
+  touchMinScreenButtonGap: 4, // CSS pixels between the display and resting arrows on touch devices.
+  bolts: {
+    inset: 5, // Distance from each edge in vmin.
+    sizePercent: { landscape: 6, portrait: 10 } // Both layers, as a percentage of the game display width.
+  }
 };
 const root = document.documentElement;
 const stage = document.querySelector('.game-stage');
 const screen = document.querySelector('.score-screen');
 const pad = document.querySelector('.button-pad');
+const touchLayout = matchMedia('(pointer: coarse)');
 let layoutFrame = 0;
 let settleTimers = [];
 let lastViewport = [];
@@ -31,7 +36,7 @@ function applyLayout() {
   lastViewport = viewportSize;
   const { width, height } = stage.getBoundingClientRect();
   if (width <= 0 || height <= 0) return;
-  if (width === lastStage[0] && height === lastStage[1]) return;
+  if (width === lastStage[0] && height === lastStage[1] && touchLayout.matches === lastStage[2]) return;
   const mode = width > height ? 'landscape' : 'portrait';
   const cfg = GAME_LAYOUT[mode];
   root.dataset.orientation = mode;
@@ -48,7 +53,8 @@ function applyLayout() {
   const aspectRatioScale = height * cfg.maxLayoutAspectRatio / desiredGroupWidth;
   const screenBottom = height * cfg.screenBottomAnchor / 100;
   const buttonBottom = height * cfg.bottomPadding / 100;
-  const buttonGap = height * cfg.minScreenButtonGap / 100;
+  const buttonGap = Math.max(height * cfg.minScreenButtonGap / 100,
+    touchLayout.matches ? GAME_LAYOUT.touchMinScreenButtonGap : 0);
   const buttonRoom = Math.max(0, height - screenBottom - buttonBottom - buttonGap);
   const desiredButtonsHeight = rows * desiredButton + (rows - 1) * gap;
   const verticalScale = buttonRoom / desiredButtonsHeight;
@@ -59,11 +65,12 @@ function applyLayout() {
   const buttonSize = desiredButton * scale;
   // Ignore transient invalid measurements instead of saving a collapsed layout.
   if (!Number.isFinite(buttonSize) || buttonSize <= 0 || !Number.isFinite(screenW) || screenW <= 0) return;
-  lastStage = [width, height];
-  root.style.setProperty('--bolt-size', `${screenW * cfg.boltToScreen}px`);
+  lastStage = [width, height, touchLayout.matches];
+  root.style.setProperty('--bolt-size', `${screenW * GAME_LAYOUT.bolts.sizePercent[mode] / 100}px`);
   const scaledGap = gap * scale;
   screen.style.width = `${screenW}px`;
   screen.style.height = `${screenH}px`;
+  screen.style.setProperty('--led-glow-blur', `${ledGlowBlurAtWidth(screenW)}px`);
   // A wider screen reveals more of the scene while the HUD still fits vertically.
   screen.style.setProperty('--led-unit', `${Math.min(screenW, screenH * (538 / 212)) / 100}px`);
   screen.style.left = '50%';
@@ -90,6 +97,7 @@ function settleLayout() {
   settleTimers = [100, 300, 700, 1500].map(delay => setTimeout(update, delay));
 }
 addEventListener('resize', settleLayout);
+touchLayout.addEventListener('change', update);
 addEventListener('orientationchange', settleLayout);
 window.screen.orientation?.addEventListener('change', settleLayout);
 window.visualViewport?.addEventListener('resize', settleLayout);

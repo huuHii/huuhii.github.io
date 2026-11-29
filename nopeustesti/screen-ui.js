@@ -1,4 +1,4 @@
-/* Screen typography and glow. The reference width is capped by the display height. */
+/* Screen typography. The reference width is capped by the display height. */
 const SCREEN_FONTS = {
   dsDigit: 'DS-DIGIT',
   ariDisplay: 'Ari W9500 Display',
@@ -21,8 +21,7 @@ const SCREEN_UI_LAYOUT = {
   bottomFont: ARICONDENSED_FONT,
   bottomFontSize: 3, // percent of screen container width
   bottomIconSize: 1, // relative to the bottom font size
-  letterSpacing: 0.08,
-  glowStrength: 0.8
+  letterSpacing: 0.08
 };
 
 // Load the lobby faces before measuring the startup text.
@@ -57,5 +56,4 @@ function formatRunTime(timeMs) {
   display.style.setProperty('--led-padding-bottom', units(LOBBY_UI.paddingBottom));
   display.style.setProperty('--led-bottom-icon-size', `${SCREEN_UI_LAYOUT.bottomIconSize}em`);
   display.style.setProperty('--led-letter-spacing', `${SCREEN_UI_LAYOUT.letterSpacing}em`);
-  display.style.setProperty('--led-glow-strength', SCREEN_UI_LAYOUT.glowStrength);
 })();

@@ -1,5 +1,6 @@
 const CRT_SETTINGS = {
   enabled: true,
+  curvatureEnabled: false, // Set false for a flat screen with the other CRT effects still active.
   // Distances in pixels and speeds are measured at the artwork's 212px height.
   // Positive speeds move down, negative speeds move up.
   scanlineGap: 2.8,
@@ -48,7 +49,7 @@ const CrtEffect = (() => {
     const xStrength = screenWidth * clamp(settings.curvatureX, 0, 0.2);
     const yStrength = screenHeight * clamp(settings.curvatureY, 0, 0.2);
     const strength = Math.max(xStrength, yStrength);
-    if (!settings.enabled || !GRAPHICS_CONFIG.crtCurvature || !strength || !context) {
+    if (!settings.enabled || !settings.curvatureEnabled || !strength || !context) {
       set('curvature', 'none');
       return;
     }

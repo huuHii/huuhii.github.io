@@ -14,7 +14,7 @@ const OBSTACLE_SETTINGS = {
   cues: {
     blue: { type: 'spike', lane: 'center' }, // jump
     yellow: { type: 'spikechain', lane: 'center' }, // roll
-    green: { type: 'cactus', lane: 'right' }, // dodge left
-    red: { type: 'cactus', lane: 'left' } // dodge right
+    red: { type: 'cactus', lane: 'right' }, // left arrow dodges into the top lane
+    green: { type: 'cactus', lane: 'left' } // right arrow dodges into the bottom lane
   }
 };

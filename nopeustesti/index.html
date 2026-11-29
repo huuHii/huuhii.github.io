@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#D15B50">
+  <meta name="theme-color">
+  <script src="theme.js"></script>
   <title>Nopeustesti</title>
   <!-- Preload the small icon masks so first-use icons do not flash while decoding. -->
   <link rel="preload" href="assets/ui/pixel-ui-arrow-left.png" as="image" type="image/png">
@@ -18,8 +19,10 @@
     <span class="startup-spinner" aria-hidden="true"></span>
   </div>
   <div class="corner-bolts" aria-hidden="true">
-    <img src="assets/flat-top-bolt.webp" alt=""><img src="assets/flat-top-bolt.webp" alt="">
-    <img src="assets/flat-top-bolt.webp" alt=""><img src="assets/flat-top-bolt.webp" alt="">
+    <span class="corner-bolt top left"><img src="assets/handheld-parts/pixel-bolt.png" alt=""></span>
+    <span class="corner-bolt top right"><img src="assets/handheld-parts/pixel-bolt.png" alt=""></span>
+    <span class="corner-bolt bottom left"><img src="assets/handheld-parts/pixel-bolt.png" alt=""></span>
+    <span class="corner-bolt bottom right"><img src="assets/handheld-parts/pixel-bolt.png" alt=""></span>
   </div>
   <main class="game-stage" aria-label="Nopeustesti reaction game" inert>
     <section class="score-screen" aria-label="Game display">
@@ -74,7 +77,8 @@
   <script src="lobby-config.js"></script>
   <script src="screen-ui.js"></script>
   <script src="graphics-config.js"></script>
-  <script src="theme.js"></script>
+  <script src="background-dither-config.js"></script>
+  <script src="background-dither.js"></script>
   <script src="crt-effect.js"></script>
   <script src="screen-animations.js"></script>
   <script src="audio.js"></script>
@@ -97,15 +101,17 @@
   <script src="background-animations.js"></script>
   <script src="ground-particles.js"></script>
   <script src="obstacle-settings.js"></script>
+  <script src="coins-config.js"></script>
   <script src="platformer-sprites.js"></script>
   <script src="player-animations.js"></script>
+  <script src="world-coins.js"></script>
   <script src="platformer.js"></script>
   <script src="game-animations.js"></script>
   <script src="menu.js"></script>
   <script src="game.js"></script>
   <script src="startup.js"></script>
   <script type="module">
-    const bolt = document.querySelector('.corner-bolts img:nth-child(2)');
+    const bolt = document.querySelector('.corner-bolt.top.right');
     let clicks = 0;
     let lastClick = -Infinity;
     bolt.addEventListener('click', async () => {

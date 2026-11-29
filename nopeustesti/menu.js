@@ -480,6 +480,7 @@
         } else {
           GameAudio.setVolume(setting.channel, GameAudio.getVolume(setting.channel) + step);
           if (setting.preview) GameAudio.tone(color);
+          if (setting.previewEffect) GameAudio.effect(setting.previewEffect);
         }
       }
       drawSettings();
@@ -517,6 +518,9 @@
 
   window.GameMenu = {
     get current() { return view; },
+    get gameMode() {
+      return settingsValue(SETTINGS_MENU.rows.find(row => row.id === 'gameMode'));
+    },
     get bpmIndicator() {
       const setting = SETTINGS_MENU.rows.find(row => row.id === 'bpmIndicator');
       return settingsSelections.get(setting) ?? setting?.defaultOn ?? false;

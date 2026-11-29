@@ -1,6 +1,12 @@
 const GameRecords = (() => {
   const key = 'nopeustesti.records.v1';
+  const coinsKey = 'nopeustesti.coins';
   const count = value => Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+  let savedCoins = 0, pendingCoins = 0;
+  function coinBalance() {
+    try { savedCoins = count(Number(localStorage.getItem(coinsKey))); } catch {}
+    return savedCoins + pendingCoins;
+  }
   let saved, oldHighscore, profileName;
   try {
     profileName = localStorage.getItem('nopeustesti.profileName')?.trim();
@@ -26,6 +32,17 @@ const GameRecords = (() => {
   rank();
 
   return {
+    get coins() { return coinBalance(); },
+    addCoins(amount) {
+      pendingCoins += count(amount);
+      const balance = coinBalance();
+      try {
+        localStorage.setItem(coinsKey, String(balance));
+        savedCoins = balance;
+        pendingCoins = 0;
+      } catch {}
+      return balance;
+    },
     get highscore() { return entries[0]?.score ?? 0; },
     get entries() { return entries.slice(); },
     get statistics() { return { ...totals, averageScore: totals.runs ? totals.score / totals.runs : 0 }; },

@@ -10,8 +10,8 @@ const PLAYER_ANIMATION_SETTINGS = {
   // Times are in beats. The pose holds until both the minimum and obstacle clearance are met.
   // Lane offsets are fractions of display width; jump height is a fraction of display height.
   actions: {
-    green: { lane: 'left', xOffset: 0.02, enterBeats: 0.17, holdBeats: 0.08, returnBeats: 0.18 },
-    red: { lane: 'right', xOffset: -0.02, enterBeats: 0.17, holdBeats: 0.08, returnBeats: 0.18 },
+    red: { lane: 'left', xOffset: 0.02, enterBeats: 0.17, holdBeats: 0.08, returnBeats: 0.18 },
+    green: { lane: 'right', xOffset: -0.02, enterBeats: 0.17, holdBeats: 0.08, returnBeats: 0.18 },
     blue: { lift: 0.19, enterBeats: 0.22, holdBeats: 0.06, returnBeats: 0.22 },
     yellow: { heightScale: 0.38, turnsPerBeat: 1.5, enterBeats: 0.16, holdBeats: 0.08, returnBeats: 0.18 }
   }
@@ -86,5 +86,19 @@ const PlayerAnimations = (() => {
     };
   }
 
-  return { rest, start, playerPose, runOffset, fallPose };
+  function recoveryPose(fall, seconds, leftEdge) {
+    const duration = fall.recoveryMs / 1000;
+    const fallSeconds = Math.min(settings.fall.durationSeconds, duration / 2);
+    if (seconds < fallSeconds) {
+      const pose = fallPose(fall.pose, seconds);
+      const t = ease(seconds / fallSeconds);
+      return { ...pose, x: fall.startX + (Math.min(fall.startX, leftEdge) - fall.startX) * t };
+    }
+    const t = ease(phase(seconds - fallSeconds, duration - fallSeconds));
+    const blink = settings.fall.blinkIntervalSeconds;
+    return { ...rest, x: leftEdge + (rest.x - leftEdge) * t,
+      visible: blink <= 0 || Math.floor(seconds / blink) % 2 === 0 };
+  }
+
+  return { rest, start, playerPose, runOffset, fallPose, recoveryPose };
 })();

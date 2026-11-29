@@ -76,7 +76,7 @@
     state.button.setAttribute('aria-pressed', String(pressed));
   }
   function press(state, id) {
-    if (state.holds.has(id)) return;
+    if (window.GameSession?.phase === 'recovering' || state.holds.has(id)) return;
     const wasHeld = state.holds.size > 0;
     state.holds.add(id);
     if (!wasHeld) {

@@ -1,25 +1,37 @@
-/* Shared visual theme: page gradient, screen tint and LED text color. */
+/* Handheld shell and LED display palette. */
 const GAME_THEME = {
-  backgroundTop: '#D15B50',
-  backgroundBottom: '#B3293E',
-  screenTint: '#bd2828',
+  background: { topColor: '#D15B50', bottomColor: '#B3293E' },
+  bolts: {
+    faceBrightness: .85, // Metal face only. 1 is original, 0.8 darker, 1.2 brighter.
+    recessDarkness: 0.22, // Fraction of black mixed into the local shell color (0–1).
+    tintStrength: .6,   // Amount of shell hue on the metal face (0–1).
+    hueOffset: 0          // Degrees to rotate the face tint away from the shell hue.
+  },
+  screenTint: '#ff0000',
   screenTintStrength: 0.28,
-  ledColor: '#ff8383',
-  ledGlowColor: '#e24f4a',
-  ledGlowBlur: 20,
+  ledColor: '#ff7171',
+  ledGlowColor: '#f32d2d',
+  ledGlowBlur: 6, // One shadow, in pixels at the artwork's 538px display width.
+  ledGlowOpacity: 0.8,
   screenBrightness: 1.08
 };
 const themeRoot = document.documentElement;
-themeRoot.style.setProperty('--game-top', GAME_THEME.backgroundTop);
-document.querySelector('meta[name="theme-color"]').content = GAME_THEME.backgroundTop;
-themeRoot.style.setProperty('--game-bottom', GAME_THEME.backgroundBottom);
+themeRoot.style.setProperty('--game-top', GAME_THEME.background.topColor);
+themeRoot.style.setProperty('--game-bottom', GAME_THEME.background.bottomColor);
+document.querySelector('meta[name="theme-color"]').content = GAME_THEME.background.topColor;
+themeRoot.style.setProperty('--bolt-darkness', `${GAME_THEME.bolts.recessDarkness * 100}%`);
+themeRoot.style.setProperty('--bolt-tint-strength', GAME_THEME.bolts.tintStrength);
+themeRoot.style.setProperty('--bolt-face-brightness', GAME_THEME.bolts.faceBrightness);
+themeRoot.style.setProperty('--bolt-hue-offset', `${GAME_THEME.bolts.hueOffset}deg`);
 themeRoot.style.setProperty('--screen-tint', GAME_THEME.screenTint);
 themeRoot.style.setProperty('--screen-tint-strength', GAME_THEME.screenTintStrength);
 themeRoot.style.setProperty('--screen-brightness', GAME_THEME.screenBrightness);
 themeRoot.style.setProperty('--led-color', GAME_THEME.ledColor);
 themeRoot.style.setProperty('--led-glow-color', GAME_THEME.ledGlowColor);
-// Reference blur at the artwork's 538px width; scales with the display.
-themeRoot.style.setProperty('--led-glow-blur', `${GAME_THEME.ledGlowBlur / 538 * 100}cqw`);
+themeRoot.style.setProperty('--led-glow-opacity', `${GAME_THEME.ledGlowOpacity * 100}%`);
+function ledGlowBlurAtWidth(displayWidth) {
+  return GAME_THEME.ledGlowBlur * displayWidth / 538;
+}
 
 const touchDisplay = matchMedia('(pointer: coarse)');
 const appDisplay = matchMedia('(display-mode: standalone), (display-mode: fullscreen) and (pointer: coarse)');

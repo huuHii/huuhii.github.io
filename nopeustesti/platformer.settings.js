@@ -19,7 +19,6 @@ const PLATFORMER_SETTINGS = {
   showBeatLines: false, // set to false to hide the beatlines
   beatLineOpacity: 0.52,
   beatLineWidth: 1, // CSS px, independent of pixel density
-  outlineGlow: { blur: [3, 7], opacity: 0.8 }, // shared blur in CSS px; use opacity 0 to disable
   bumps: {
     files: ['bump1.png', 'bump2.png', 'bump3.png'],
     gap: [0.55, 2.2], // clear distance between sprites, in display heights

@@ -37,6 +37,10 @@ const Platformer = (() => {
       size: randomBetween(GROUND_PARTICLES.length, random)
     } : null);
   const obstacles = [];
+  const coinGroups = new Map();
+  const coinFrames = PlatformerSprites.loadFrames(COINS_CONFIG.sprite.file, COINS_CONFIG.sprite.frames, invalidate);
+  const coinRandom = slotRandom(0, 4);
+  const planCoins = WorldCoins.createPlanner(coinRandom);
   const actions = [];
   let width = 0, height = 0, frame = null;
   let run = null;
@@ -54,7 +58,7 @@ const Platformer = (() => {
   ]);
   let warmSize;
   let menuSpritesLoaded = false;
-  const ready = Promise.all([...menuSprites].map(sprite => sprite.ready)).then(() => {
+  const ready = Promise.all([...menuSprites, coinFrames[0]].map(sprite => sprite.ready)).then(() => {
     menuSpritesLoaded = true;
     resize();
   });
@@ -70,7 +74,7 @@ const Platformer = (() => {
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
     context.imageSmoothingEnabled = false;
-    PlatformerSprites.setPixelRatio(ratio);
+    PlatformerSprites.setDisplayScale(ratio, screen.getBoundingClientRect().width);
     const size = [width, height, ratio].join('/');
     if (menuSpritesLoaded && warmSize !== size) {
       prepareMenuGlows();
@@ -106,7 +110,9 @@ const Platformer = (() => {
     const elapsed = (now - updatedAt) / 1000;
     const nudge = settings.earlyPressNudge;
     let targetNudge = 0;
-    if (fall) {
+    if (fall?.recoveryMs != null) {
+      groundDistance += elapsed * 1000 / run.beatMs * layout.beatSpacing;
+    } else if (fall) {
       const t = fall.stopMs > 0 ? Math.min(1, (now - fall.startedAt) / fall.stopMs) : 1;
       groundDistance = fall.startDistance + fall.travel * (1 - (1 - t) ** 2);
     } else if (run) {
@@ -204,6 +210,14 @@ const Platformer = (() => {
   function randomBetween([min, max], random) {
     return min + (max - min) * random();
   }
+  function slotRandom(slot, salt) {
+    let state = seed ^ Math.imul(slot, 0x9e3779b1) ^ Math.imul(salt, 0x85ebca6b);
+    return () => {
+      state = (Math.imul(state, 1664525) + 1013904223) | 0;
+      const mixed = Math.imul(state ^ (state >>> 16), 0x21f0aaad);
+      return ((mixed ^ (mixed >>> 15)) >>> 0) / 2 ** 32;
+    };
+  }
   function updateTrack(track, left, right) {
     const { config, items, sprites, spacing, salt } = track;
     const first = Math.floor(left / spacing) - 1;
@@ -214,12 +228,7 @@ const Platformer = (() => {
     items.length = 0;
     // A world slot has the same contents each time it becomes visible.
     for (let i = first; i <= last; i++) {
-      let state = seed ^ Math.imul(i, 0x9e3779b1) ^ Math.imul(salt, 0x85ebca6b);
-      const random = () => {
-        state = (Math.imul(state, 1664525) + 1013904223) | 0;
-        const mixed = Math.imul(state ^ (state >>> 16), 0x21f0aaad);
-        return ((mixed ^ (mixed >>> 15)) >>> 0) / 2 ** 32;
-      };
+      const random = slotRandom(i, salt);
       const x = (i + random() * .7) * spacing;
       const item = track.makeItem(random);
       if (item) items.push({ ...item, x, sprite: sprites[Math.floor(random() * sprites.length)],
@@ -374,6 +383,41 @@ const Platformer = (() => {
     PlatformerSprites.draw(context, player, -w / 2, -size / 2, w, size);
     context.restore();
   }
+  function collectCoins() {
+    let pickedUp = 0;
+    for (const [beat, group] of coinGroups) {
+      if (beat > actionBeat(run.confirmedCue)) break;
+      while (group.coins.length && group.coins[0].position <= run.position) {
+        group.coins.shift();
+        pickedUp++;
+      }
+      if (!group.coins.length) coinGroups.delete(beat);
+    }
+    // A slow frame may cross several pickups. Play a single chime at that instant.
+    if (pickedUp) {
+      document.dispatchEvent(new CustomEvent('coins-collected', { detail: { count: pickedUp } }));
+      GameAudio.effect('coin');
+    }
+  }
+  function drawCoins(now, viewDistance, playerDepth, behindPlayer) {
+    const sprite = coinFrames[Math.floor(now * COINS_CONFIG.sprite.fps / 1000) % coinFrames.length];
+    if (!sprite.width) return;
+    for (const group of coinGroups.values()) {
+      for (const coin of group.coins) {
+        if ((coin.depth >= playerDepth) !== behindPlayer) continue;
+        const scale = scaleAt(coin.depth);
+        const perspective = scale / scaleAt(centerDepth);
+        const h = COINS_CONFIG.sprite.size * height * perspective;
+        const w = h * sprite.width / sprite.image.naturalHeight;
+        const travel = beatOrigin + coin.position * layout.beatSpacing - viewDistance;
+        const x = (layout.player.x + coin.xOffset) * width + travel * height * scale;
+        if (x < -w || x > width + w) continue;
+        const body = COINS_CONFIG.pickupHeight * layout.player.size * perspective * coin.heightScale;
+        const y = projectY(coin.depth + layout.player.fromBottom + coin.lift + body);
+        PlatformerSprites.draw(context, sprite, x - w / 2, y - h / 2, w, h);
+      }
+    }
+  }
   function drawMenuRunners(now, cameraX) {
     const { rest } = PlayerAnimations;
     if (menuPlayer) {
@@ -432,7 +476,7 @@ const Platformer = (() => {
     if (!action) return rest;
     const { approach, clear } = obstacleRange(action, distance);
     action.cleared ||= clear;
-    const pose = playerPose(action, position, distance, approach, action.cleared);
+    const pose = playerPose(action, position, distance, approach, action.cleared && position >= action.holdUntil);
     if (pose === rest) action = null;
     return pose;
   }
@@ -440,12 +484,15 @@ const Platformer = (() => {
     const { rest, start } = PlayerAnimations;
     if (!run) return rest;
     while (actions.length && actions[0].beat <= run.position) {
-      const { color, beat, obstacle } = actions.shift();
+      const { color, beat, obstacle, coins } = actions.shift();
       // Sample the pose at the crossing, even when a frame lands past the line.
       const distance = beatOrigin + beat * layout.beatSpacing;
       action = start(color, poseAt(beat, distance), beat, distance);
       action.obstacle = obstacle;
+      action.holdUntil = coins?.holdUntil ?? beat;
+      if (coins?.enterBeats != null) action.config = { ...action.config, enterBeats: coins.enterBeats };
       action.approach = obstacleRange(action, distance).approach;
+      if (action.config.lift > 0) GameAudio.effect('jump');
     }
     return poseAt(run.position, runnerDistance());
   }
@@ -457,6 +504,8 @@ const Platformer = (() => {
     action = null;
     actions.length = 0;
     obstacles.length = 0;
+    coinGroups.clear();
+    planCoins.reset();
     invalidate();
   }
   function invalidate() {
@@ -484,9 +533,16 @@ const Platformer = (() => {
           const fallSeconds = fall ? Math.max(0, now - fall.startedAt) / 1000 : 0;
           const obstacleOpacity = fall && settings.obstacleFadeSeconds > 0 ?
             Math.max(0, 1 - fallSeconds / settings.obstacleFadeSeconds) : fall ? 0 : 1;
-          const pose = fall ? PlayerAnimations.fallPose(fall.pose, fallSeconds) :
-            updatePlayer();
-          const runner = runnerDistance();
+          const recovering = fall?.recoveryMs != null;
+          let pose;
+          if (recovering) {
+            const leftEdge = -layout.player.size * height / width;
+            pose = MenuCamera.reducedMotion ? PlayerAnimations.rest : PlayerAnimations.recoveryPose(fall, fallSeconds, leftEdge);
+          } else {
+            pose = fall ? PlayerAnimations.fallPose(fall.pose, fallSeconds) : updatePlayer();
+          }
+          if (!fall) collectCoins();
+          const runner = recovering ? gameDistance : runnerDistance();
           const left = gameDistance - width / (2 * height);
           // An obstacle can leave the camera before the runner reaches it.
           const discardBefore = Math.min(left, runner - layout.beatSpacing);
@@ -495,6 +551,7 @@ const Platformer = (() => {
           for (const obstacle of obstacles) {
             if (obstacle.depth >= pose.fromBottom) drawObstacle(obstacle, gameDistance);
           }
+          drawCoins(now, gameDistance, pose.fromBottom, true);
           const scroll = (runner - gameDistance) * height * scaleAt(centerDepth);
           const stride = PlayerAnimations.runOffset(runner - beatOrigin) * height * pose.stride;
           context.globalAlpha = 1;
@@ -503,6 +560,7 @@ const Platformer = (() => {
           for (const obstacle of obstacles) {
             if (obstacle.depth < pose.fromBottom) drawObstacle(obstacle, gameDistance);
           }
+          drawCoins(now, gameDistance, pose.fromBottom, false);
           context.globalAlpha = 1;
         } else {
           drawMenuRunners(now, camera.x);
@@ -553,28 +611,37 @@ const Platformer = (() => {
         frame = null;
       }
     },
-    startRun(startedAt, nextBeat) {
+    startRun(startedAt, nextBeat, resumeBeat) {
       advanceWorld(startedAt);
       entranceAt = undefined;
       practiceTempo = 0;
       const beatMs = nextBeat - startedAt;
       const { maxSeconds, maxBeatFraction } = settings.startAcceleration;
-      const rampBeats = Math.min(maxBeatFraction, maxSeconds * 1000 / beatMs);
+      const rampBeats = resumeBeat == null ? Math.min(maxBeatFraction, maxSeconds * 1000 / beatMs) : 0;
       // The ramp covers half the distance of full-speed travel over the same time.
       // Shift the beatlines and obstacles by that shortfall while keeping the ground continuous.
-      const position = 1 + rampBeats / 2;
+      const firstBeat = resumeBeat ?? 1;
+      const position = firstBeat + rampBeats / 2;
+      fall = action = null;
+      actions.length = obstacles.length = 0;
+      coinGroups.clear();
+      planCoins.reset();
       beatOrigin = groundDistance - position * layout.beatSpacing;
       cameraNudge = 0;
-      run = { beats: 1, startedAt, beatMs, rampBeats, cue: position, position, confirmedCue: 0, earlyPress: 0 };
+      run = { beats: firstBeat, startedAt, beatMs, rampBeats, cue: position, position,
+        confirmedCue: firstBeat - 1, earlyPress: 0 };
       invalidate();
     },
-    planBeat(beat, color) {
+    planBeat(beat, color, score, speedPosition) {
       if (!run) return;
+      const at = actionBeat(beat);
+      const group = planCoins.next(at, color, score, speedPosition);
+      if (group) coinGroups.set(at, group);
       const { everyBeats, cues } = obstacleSettings;
-      if (!everyBeats || (beat - 1) % everyBeats) return;
+      if (group?.replace || !everyBeats || (beat - 1) % everyBeats) return;
       const cue = cues[color];
       if (!cue) return;
-      obstacles.push({ beat: actionBeat(beat), depth: layout.lanes[cue.lane], type: obstacleTypes[cue.type] });
+      obstacles.push({ beat: at, depth: layout.lanes[cue.lane], type: obstacleTypes[cue.type] });
     },
     beat(scheduledAt, nextBeat) {
       if (!run) return;
@@ -583,8 +650,8 @@ const Platformer = (() => {
       run.beatMs = nextBeat - scheduledAt;
       advanceWorld(performance.now());
     },
-    trip() {
-      if (!run || MenuCamera.reducedMotion || document.hidden) {
+    trip(recoveryMs = null) {
+      if (!run || (recoveryMs === null && (MenuCamera.reducedMotion || document.hidden))) {
         endRun();
         return 0;
       }
@@ -598,7 +665,8 @@ const Platformer = (() => {
       // Keep the camera's starting position when handing off from the early-press nudge.
       groundDistance -= cameraNudge * cameraScale;
       cameraNudge = 0;
-      fall = { startedAt, pose, startDistance: groundDistance, travel, stopMs: stopSeconds * 1000 };
+      const startX = pose.x + (cameraScale ? (runnerDistance() - groundDistance) / cameraScale : 0);
+      fall = { startedAt, pose, startX, recoveryMs, startDistance: groundDistance, travel, stopMs: stopSeconds * 1000 };
       invalidate();
       return Math.max(stopSeconds, playerSettings.fall.durationSeconds, settings.obstacleFadeSeconds) * 1000;
     },
@@ -608,7 +676,7 @@ const Platformer = (() => {
       const now = performance.now();
       advanceWorld(now);
       const beat = actionBeat(cueBeat);
-      actions.push({ color, beat, obstacle: obstacles.find(obstacle => obstacle.beat === beat) });
+      actions.push({ color, beat, obstacle: obstacles.find(obstacle => obstacle.beat === beat), coins: coinGroups.get(beat) });
       run.confirmedCue = cueBeat;
       run.earlyPress = earlyPressStrength(cueBeat, run.cue);
     }

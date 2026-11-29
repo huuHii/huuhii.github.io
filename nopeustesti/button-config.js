@@ -6,7 +6,7 @@ const BUTTON_CONFIG = {
       order: ['left', 'down', 'up', 'right'],
       frameHue: -12, // Hue in degrees, or null for the original gray frames.
       frameBrightness: .67, // Multiplier for all back and front frames.
-      frameSaturation: 3.5, // Tint saturation for all frames. Use 0 for grayscale.
+      frameSaturation: 2.15, // Tint saturation for all frames. Use 0 for grayscale.
       // Hue rotations in degrees from the original red sprites.
       buttonHue: { left: 0, down: 55, up: 225, right: 130 },
       // Saturation multipliers for both the unlit and lit sprites.

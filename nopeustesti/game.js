@@ -18,6 +18,7 @@
   const plannedColors = [];
   let beatTimer = null, clockTimer = null, session = 0, nextBeat = 0;
   let recoveryTimer = null;
+  let lifeMode, lives = 0, resumeAt = 0;
   let runStartedAt = 0, taps = 0, cueAudio = false;
   let practiceTempo;
   function element(className, value) {
@@ -44,12 +45,36 @@
       const node = element('game-metric');
       const text = element('');
       if (item.fontSize) node.style.fontSize = item.fontSize;
-      if (item.icon) node.append(icon(item.icon));
+      if (item.icon) {
+        const symbol = icon(item.icon);
+        if (item.iconLabel) {
+          symbol.removeAttribute('aria-hidden');
+          symbol.setAttribute('role', 'img');
+          symbol.setAttribute('aria-label', item.iconLabel);
+        }
+        node.append(symbol);
+      }
       node.append(text);
       runBar.append(node);
       barItems.set(item.id, { text, label: item.label });
-      renderBarItem(item.id, item.value ?? '');
+      if (item.id === 'lives' && lifeMode) {
+        const hearts = element('game-hearts');
+        hearts.setAttribute('role', 'img');
+        node.append(hearts);
+        barItems.get(item.id).hearts = hearts;
+        renderLives();
+        continue;
+      }
+      renderBarItem(item.id, item.id === 'coins' ? GameRecords.coins : item.value ?? '');
     }
+  }
+  function renderLives(result = false) {
+    const item = barItems.get('lives');
+    if (!item?.hearts) return;
+    const count = result ? GAME_RULES.livesByMode[lifeMode] : lives;
+    item.text.textContent = result ? lifeMode : item.label;
+    item.hearts.replaceChildren(...Array.from({ length: count }, () => icon('led-heart')));
+    item.hearts.setAttribute('aria-label', result ? `${lifeMode} mode` : `${count} remaining`);
   }
   function renderBarItem(id, value) {
     const item = barItems.get(id);
@@ -121,21 +146,36 @@
     Platformer.endRun();
     GameMenu.reenterRunner();
   }
-  function finish() {
+  function fail() {
     if (phase !== 'playing') return;
     const failedAt = performance.now();
+    clearTimeout(beatTimer);
+    GameAudio.stopTone();
+    if (cueAudio) GameAudio.gameOver();
+    ScreenText.clear();
+    if (lifeMode) {
+      lives--;
+      renderLives();
+      if (lives > 0) {
+        phase = 'recovering';
+        queue.length = plannedColors.length = 0;
+        beats--; // Replace the interrupted cue at its original tempo.
+        const delay = Math.max(0, GAME_RULES.lifeRecoverySeconds * 1000);
+        Platformer.trip(delay);
+        GameLights.gameOver(() => {});
+        resumeAt = failedAt + delay;
+        scheduleResume();
+        return;
+      }
+    }
     const timeMs = failedAt - runStartedAt;
     phase = 'ending';
-    clearTimeout(beatTimer);
     clearTimeout(clockTimer);
     const tripMs = Platformer.trip();
-    GameAudio.stopTone();
     if (!practice) {
       renderTime(timeMs);
       GameRecords.saveRun({ score, taps, timeMs });
     }
-    ScreenText.clear();
-    if (cueAudio) GameAudio.gameOver();
     const revealMs = RESULTS_SCREEN.failureDelaySeconds * 1000;
     if (practice) {
       GameLights.gameOver(() => {
@@ -153,10 +193,23 @@
       beatTimer = setTimeout(() => {
         GameButtons.setMenuFeedback(true);
         phase = 'result';
+        if (lifeMode) renderLives(true);
         GameMenu.showRunResults({ score, speed: Math.round(bpm), timeMs }, continueToLobby);
       }, revealMs);
       recoveryTimer = setTimeout(recoverRunner, Math.max(tripMs, revealMs));
     }
+  }
+  function scheduleResume() {
+    clearTimeout(beatTimer);
+    if (document.hidden) return;
+    beatTimer = setTimeout(() => {
+      if (phase !== 'recovering' || document.hidden) return;
+      GameLights.cancel();
+      phase = 'playing';
+      nextBeat = performance.now();
+      ScreenText.show(String(score), 'static', { variant: 'score' });
+      beat(true);
+    }, Math.max(0, resumeAt - performance.now()));
   }
   function continueToLobby() {
     if (phase !== 'result') return;
@@ -169,20 +222,23 @@
       const candidates = colors.filter(color => color !== lastColor);
       lastColor = candidates[Math.floor(Math.random() * candidates.length)];
       plannedColors.push(lastColor);
-      Platformer.planBeat(beats + plannedColors.length, lastColor);
+      const ahead = plannedColors.length;
+      Platformer.planBeat(beats + ahead, lastColor, score + queue.length + ahead, startingScore + beats + ahead);
     }
   }
   function planObstacleCues() {
     planColors(OBSTACLE_SETTINGS.previewBeats);
   }
-  function beat() {
+  function beat(resuming = false) {
     if (phase !== 'playing') return;
     // maxLateBeeps excludes the current beep: 0 requires clearing each before the next.
-    if (queue.length > GAME_RULES.maxLateBeeps) { finish(); return; }
+    if (queue.length > GAME_RULES.maxLateBeeps) { fail(); return; }
     bpm = GameRules.bpmAt(startingScore + beats);
     const scheduledBeat = nextBeat;
     nextBeat += 60000 / GameRules.bpmAt(startingScore + beats + 1);
-    if (!beats) {
+    if (resuming) {
+      Platformer.startRun(scheduledBeat, nextBeat, beats + 1);
+    } else if (!beats) {
       Platformer.startRun(scheduledBeat, nextBeat);
       ScreenText.show('GO!', 'static');
       if (!practice) tickClock();
@@ -200,7 +256,7 @@
     planObstacleCues();
     beatTimer = setTimeout(() => {
       // Avoid a burst of missed beats after a stalled/hidden browser.
-      if (performance.now() - nextBeat > 60000 / bpm) finish();
+      if (performance.now() - nextBeat > 60000 / bpm) fail();
       else beat();
     }, Math.max(0, nextBeat - performance.now()));
   }
@@ -210,6 +266,8 @@
     leave();
     GameMenu.prepareForGame(isPractice);
     practice = isPractice;
+    lifeMode = !practice && GAME_RULES.livesByMode[GameMenu.gameMode] ? GameMenu.gameMode : null;
+    lives = GAME_RULES.livesByMode[lifeMode] ?? 0;
     startingScore = isPractice ? selectedScore : 0;
     score = startingScore;
     beats = 0;
@@ -252,6 +310,9 @@
   }
   document.addEventListener('game-start-request', () => start(false));
   document.addEventListener('practice-start-request', event => start(true, event.detail.startingSpeed));
+  document.addEventListener('coins-collected', event => {
+    renderBarItem('coins', GameRecords.addCoins(event.detail.count));
+  });
   document.addEventListener('game-button-press', event => {
     if (phase === 'result' && event.detail.color === 'green') {
       continueToLobby();
@@ -260,7 +321,7 @@
     if (phase !== 'playing') return;
     taps++;
     if (!queue.length) return;
-    if (event.detail.color !== queue[0]) { finish(); return; }
+    if (event.detail.color !== queue[0]) { fail(); return; }
     queue.shift();
     Platformer.act(event.detail.color, beats - queue.length);
     score++;
@@ -268,8 +329,9 @@
     renderFooter();
   });
   document.addEventListener('visibilitychange', () => {
+    if (phase === 'recovering') { scheduleResume(); return; }
     if (!document.hidden) return;
-    if (phase === 'playing') finish();
+    if (phase === 'playing') fail();
     if (phase === 'ready') {
       leave();
       GameMenu.restoreAfterReady();

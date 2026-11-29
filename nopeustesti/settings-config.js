@@ -13,12 +13,13 @@ const SETTINGS_MENU = {
   rows: [
     {
       label: 'GAME MODE',
+      id: 'gameMode',
       type: 'choice',
-      options: ['CLASSIC', '3 LIVES', 'ONE LIFE', 'SIMON SAYS', 'REACTION TIME']
+      options: ['CLASSIC', '3 LIVES', '2 LIVES', 'SIMON SAYS', 'REACTION TIME']
     },
     { label: 'BEEP VOLUME', channel: 'beepVolume', preview: true },
     { label: 'CLICK VOLUME', channel: 'clackVolume' },
-    { label: 'SFX VOLUME', type: 'placeholder' },
+    { label: 'SFX VOLUME', channel: 'sfxVolume', previewEffect: 'coin' },
     {
       label: 'BPM INDICATOR',
       id: 'bpmIndicator',

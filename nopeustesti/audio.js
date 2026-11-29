@@ -2,13 +2,15 @@
 const GAME_AUDIO = {
   clackVolume: 5,
   beepVolume: 5,
+  sfxVolume: 3,
   maxVolume: 5,
   sounds: { press: 'button-press.mp3', release: 'button-release.mp3', gameOver: 'gameover.mp3' },
+  effects: { coin: 'sfx/coin-pickup.wav', jump: 'sfx/jump.wav' },
   tones: { red: 'd#3_1.mp3', yellow: 'g#3_1.mp3', blue: 'd#4_1.mp3', green: 'g#4_1.mp3' }
 };
 (() => {
   const volumeKey = 'nopeustesti.audio';
-  const channels = ['clackVolume', 'beepVolume'];
+  const channels = ['clackVolume', 'beepVolume', 'sfxVolume'];
   function applyVolume(channel, value) {
     if (channels.includes(channel) && Number.isFinite(value)) {
       GAME_AUDIO[channel] = Math.max(0, Math.min(GAME_AUDIO.maxVolume, value));
@@ -28,7 +30,7 @@ const GAME_AUDIO = {
   const buffers = new Map();
   function download(file) {
     if (!bytes.has(file)) {
-      bytes.set(file, fetch(`assets/${encodeURIComponent(file)}`).then(r => {
+      bytes.set(file, fetch(`assets/${file.split('/').map(encodeURIComponent).join('/')}`).then(r => {
         if (!r.ok) throw new Error(`Sound not found: ${file}`);
         return r.arrayBuffer();
       }).catch(error => {
@@ -40,7 +42,8 @@ const GAME_AUDIO = {
     return bytes.get(file);
   }
   const cueFiles = [...Object.values(GAME_AUDIO.tones), GAME_AUDIO.sounds.gameOver];
-  const ready = Promise.all([...Object.values(GAME_AUDIO.sounds), ...Object.values(GAME_AUDIO.tones)].map(download));
+  const ready = Promise.all([...Object.values(GAME_AUDIO.sounds), ...Object.values(GAME_AUDIO.tones),
+    ...Object.values(GAME_AUDIO.effects)].map(download));
   function decode(file, audioContext) {
     if (!buffers.has(file)) {
       buffers.set(file, download(file).then(async data => {
@@ -135,11 +138,14 @@ const GAME_AUDIO = {
     unlock,
     ready,
     async prepareRun() {
-      if (!GAME_AUDIO.beepVolume) return true;
       let timer;
       try {
         const resume = unlock();
         const audioContext = context;
+        if (audioContext && GAME_AUDIO.sfxVolume) {
+          for (const file of Object.values(GAME_AUDIO.effects)) decode(file, audioContext);
+        }
+        if (!GAME_AUDIO.beepVolume) return true;
         if (!audioContext) return false;
         const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(false), 6000); });
         const prepare = Promise.all([resume, ...cueFiles.map(file => decode(file, audioContext))])
@@ -154,6 +160,7 @@ const GAME_AUDIO = {
     },
     press: () => play(GAME_AUDIO.sounds.press, 'clackVolume'),
     release: () => play(GAME_AUDIO.sounds.release, 'clackVolume'),
+    effect: name => play(GAME_AUDIO.effects[name], 'sfxVolume'),
     tone: color => play(GAME_AUDIO.tones[color], 'beepVolume'),
     gameOver: () => play(GAME_AUDIO.sounds.gameOver, 'beepVolume'),
     stopTone() {
