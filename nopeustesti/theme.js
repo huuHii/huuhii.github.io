@@ -1,9 +1,9 @@
 /* Handheld shell and LED display palette. */
 const GAME_THEME = {
-  background: { topColor: '#D15B50', bottomColor: '#B3293E' },
+  background: { topColor: '#ff5550', bottomColor: '#aa262c' },
   bolts: {
     faceBrightness: .85, // Metal face only. 1 is original, 0.8 darker, 1.2 brighter.
-    recessDarkness: 0.22, // Fraction of black mixed into the local shell color (0–1).
+    recessDarkness: 0.33, // Fraction of black mixed into the local shell color (0–1).
     tintStrength: .6,   // Amount of shell hue on the metal face (0–1).
     hueOffset: 0          // Degrees to rotate the face tint away from the shell hue.
   },

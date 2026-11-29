@@ -197,6 +197,12 @@ body, .startup-splash {
 .run-results-animal:not([hidden]) { animation:run-results-reveal var(--results-milestone-reveal) ease-out; }
 .run-results-footer { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; align-self:end; gap:var(--results-footer-gap); }
 .run-results-ticker { overflow:hidden; font-size:var(--results-details-size); padding-block:.15em; }
+.run-results-ticker, .settings-description {
+  --edge-fade:min(1em, 12%);
+  --scroll-mask:linear-gradient(to right, transparent, black var(--edge-fade), black calc(100% - var(--edge-fade)), transparent);
+  -webkit-mask-image:var(--scroll-mask);
+  mask-image:var(--scroll-mask);
+}
 .run-results-track {
   display:flex; width:max-content;
   animation:run-results-scroll-entry var(--results-scroll-entry, 0s) linear,
@@ -220,6 +226,7 @@ body, .startup-splash {
   .run-results-animal:not([hidden]) { animation:none; }
   .run-results-continue { animation:none; }
   .run-results-track { width:auto; animation:none; }
+  .run-results-ticker { --scroll-mask:none; }
   .run-results-copy { flex:1; flex-wrap:wrap; justify-content:center; gap:.3em 1em; padding-inline-end:0; }
   .run-results-copy[aria-hidden] { display:none; }
 }
