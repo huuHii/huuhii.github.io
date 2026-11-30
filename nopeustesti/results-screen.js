@@ -1,12 +1,12 @@
-/* Font sizes and gaps are relative to the LED screen width. */
+/* Font sizes and gaps are relative to the LED glass height. */
 const RESULTS_SCREEN = {
   failureDelaySeconds: 0.35,
   // Use 'upper' for all caps or 'sentence' to capitalize only the first letter.
-  title: { text: 'SPEEDTEST RESULTS', casing: 'upper', entrySeconds: 0.45, fontSize: '3.3cqw', gapAboveScore: '0.8cqw' },
-  score: { fontSize: '10cqw', verticalOffset: '2cqw' },
-  milestone: { casing: 'upper', revealSeconds: 0.2, fontSize: '2.7cqw', gapBelowScore: '0.8cqw' },
-  details: { fontSize: '2.49cqw', itemGap: '10cqw', continueGap: '2cqw', widthsPerSecond: 0.32 },
-  continue: { fontSize: '2.49cqw', iconGap: '0.65cqw', entryDelaySeconds: 0.15, entrySeconds: 0.3 },
+  title: { text: 'SPEEDTEST RESULTS', casing: 'upper', entrySeconds: 0.45, fontSize: '8.25cqh', gapAboveScore: '2cqh' },
+  score: { fontSize: '25cqh', verticalOffset: '5cqh' },
+  milestone: { casing: 'upper', revealSeconds: 0.2, fontSize: '6.75cqh', gapBelowScore: '2cqh' },
+  details: { fontSize: '6.225cqh', itemGap: '25cqh', continueGap: '5cqh', widthsPerSecond: 0.32 },
+  continue: { fontSize: '6.225cqh', iconGap: '1.625cqh', entryDelaySeconds: 0.15, entrySeconds: 0.3 },
   countUp: {
     pointsPerSecond: 60,
     minSeconds: 1,

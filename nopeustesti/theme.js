@@ -1,22 +1,21 @@
 /* Handheld shell and LED display palette. */
 const GAME_THEME = {
-  handheldBg: '#83313c',
-  background: { topColor: '#ff584c', bottomColor: '#b90f0f' },
+  handheldBg: '#380007',
+  background: { topColor: '#ec523e', bottomColor: '#b60f2b' },
   bolts: {
     faceBrightness: .85, // Metal face only. 1 is original, 0.8 darker, 1.2 brighter.
     recessDarkness: 0.15, // Fraction of black mixed into the local shell color (0–1).
     tintStrength: .6,   // Amount of shell hue on the metal face (0–1).
     hueOffset: 0          // Degrees to rotate the face tint away from the shell hue.
   },
-  screenColor: '#701111', // Glass base and gray sprite interiors.
-  // Distances are CSS pixels at a 538px display width. Colors accept CSS alpha.
+  screenColor: '#640700', // Glass base and gray sprite interiors.
+  // Distances are CSS pixels at a 212px glass height. Colors accept CSS alpha.
   glass: { shadowColor: '#1c0909c5', shadowRadius: 20, shadowOffset: 5,
-    reflectionColor: '#ff9d9d25', reflectionAngle: 0 }, // 0 lights the top, 45 lights the upper left.
-  ledColor: '#ff9778',
-  ledGlowColor: '#ff6a56',
-  ledGlowRadius: 2.5, // Halo distance from a lit edge, at a 538px display width.
-  ledGlowBlur: 8, // Softness in the same units. Zero gives a sharp halo.
-  ledGlowOpacity: .7
+    reflectionColor: '#ffadad33', reflectionAngle: 0 }, // 0 lights the top, 45 lights the upper left.
+  ledColor: '#ff8f7b',
+  // Radius and blur are pixels at a 212px glass height. Opacity ranges from 0 to 1.
+  textGlow: { color: '#ff5f5f', radius: 1, blur: 10, opacity: .7 },
+  iconGlow: { color: '#ff6a56', radius: .5, blur: 5, opacity: .7 }
 };
 const themeRoot = document.documentElement;
 themeRoot.style.setProperty('--game-top', GAME_THEME.background.topColor);
@@ -32,19 +31,21 @@ themeRoot.style.setProperty('--glass-shadow', GAME_THEME.glass.shadowColor);
 themeRoot.style.setProperty('--glass-reflection', GAME_THEME.glass.reflectionColor);
 themeRoot.style.setProperty('--reflection-angle', `${GAME_THEME.glass.reflectionAngle}deg`);
 themeRoot.style.setProperty('--led-color', GAME_THEME.ledColor);
-themeRoot.style.setProperty('--led-glow-color', GAME_THEME.ledGlowColor);
-themeRoot.style.setProperty('--led-glow-opacity', `${GAME_THEME.ledGlowOpacity * 100}%`);
-function ledGlowAtWidth(displayWidth) {
-  const scale = displayWidth / 538;
-  return { radius: GAME_THEME.ledGlowRadius * scale, blur: GAME_THEME.ledGlowBlur * scale };
+themeRoot.style.setProperty('--icon-glow-color', GAME_THEME.iconGlow.color);
+themeRoot.style.setProperty('--icon-glow-opacity', `${GAME_THEME.iconGlow.opacity * 100}%`);
+function ledGlowAtHeight(glow, displayHeight) {
+  const scale = displayHeight / 212;
+  return { radius: glow.radius * scale, blur: glow.blur * scale };
 }
 function ledHaloOffsets(spread) {
   return spread > 0 ? [[spread, 0], [-spread, 0], [0, spread], [0, -spread]] : [[0, 0]];
 }
 // Overlapping samples together reach the configured halo opacity.
-const ledSampleOpacity = 1 - (1 - GAME_THEME.ledGlowOpacity) ** (1 / ledHaloOffsets(GAME_THEME.ledGlowRadius).length);
+function ledSampleOpacity(glow) {
+  return 1 - (1 - glow.opacity) ** (1 / ledHaloOffsets(glow.radius).length);
+}
 themeRoot.style.setProperty('--led-sample-color',
-  `color-mix(in srgb, var(--led-glow-color) ${ledSampleOpacity * 100}%, transparent)`);
+  `color-mix(in srgb, ${GAME_THEME.textGlow.color} ${ledSampleOpacity(GAME_THEME.textGlow) * 100}%, transparent)`);
 
 const touchDisplay = matchMedia('(pointer: coarse)');
 const appDisplay = matchMedia('(display-mode: standalone), (display-mode: fullscreen) and (pointer: coarse)');

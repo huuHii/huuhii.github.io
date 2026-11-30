@@ -1,11 +1,11 @@
 const SETTINGS_MENU = {
   title: 'SETTINGS',
   topPadding: 'var(--led-padding-top)',
-  titleGap: '3cqw',
-  titleFontSize: '4cqw',
+  titleGap: '7.5cqh',
+  titleFontSize: '10cqh',
   visibleRows: 4,
-  itemGap: '1.5cqw',
-  itemFontSize: '3cqw',
+  itemGap: '3.75cqh',
+  itemFontSize: '7.5cqh',
   descriptionDelayMs: 0, // pause before each description scroll
   descriptionScrollMs: 5500, // time for one pass across the description area
   indicatorBlinkMs: 1000, // full on/off cycle

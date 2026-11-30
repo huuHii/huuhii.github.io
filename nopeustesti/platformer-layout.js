@@ -8,5 +8,10 @@ const PLATFORMER_LAYOUT = {
   },
   'ground-line': 0.3, // height above the bottom edge
   perspectiveSpread: .1, // proportional widening from ground line to bottom
-  beatSpacing: 2 // distance between beatlines in display heights
+  beatSpacing: 2, // distance between beatlines in display heights
+  portrait: {
+    objectScale: 0.7, // runner, obstacles, coins and clouds relative to landscape size
+    travelScale: 0.6, // horizontal distance shown per beat at the same tempo (minimum 0.05)
+    perspectiveSpread: 0.1 // widening from the ground line to the bottom
+  }
 };

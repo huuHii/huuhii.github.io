@@ -1,9 +1,9 @@
 const GAME_UI = {
   topBar: {
-    topPadding: '0cqw', // additional space below the screen's top inset
-    horizontalPadding: '0cqw',
-    fontSize: '2.49cqw',
-    gap: '1cqw',
+    topPadding: '0cqh', // additional space below the screen's top inset
+    horizontalPadding: '0cqh',
+    fontSize: '6.225cqh',
+    gap: '2.5cqh',
     justifyContent: 'space-between',
     // Array order controls display order. Each item can override fontSize.
     items: [

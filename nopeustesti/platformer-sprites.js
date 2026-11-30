@@ -1,6 +1,6 @@
 const PlatformerSprites = (() => {
-  const maxCachedSizes = 12;
   let pixelRatio = 1;
+  const sampleOpacity = ledSampleOpacity(GAME_THEME.iconGlow);
   let glowBlur = 0; // Backing-store pixels, including the display scale and pixel ratio.
   let glowOffsets = [];
   let glowPadding = 0;
@@ -38,7 +38,7 @@ const PlatformerSprites = (() => {
 
   function loadFrames(file, count, onReady) {
     const image = new Image();
-    const frames = Array.from({ length: count }, () => ({ image, layers: null, glow: new Map() }));
+    const frames = Array.from({ length: count }, () => ({ image, layers: null, stamps: [] }));
     const ready = new Promise(resolve => {
       image.addEventListener('error', resolve, { once: true });
       image.addEventListener('load', () => {
@@ -52,7 +52,7 @@ const PlatformerSprites = (() => {
         onReady();
         resolve();
       }, { once: true });
-      image.src = `assets/proto-assets/${file}`;
+      image.src = file.startsWith('assets/') ? file : `assets/proto-assets/${file}`;
     });
     for (const sprite of frames) sprite.ready = ready;
     return frames;
@@ -69,8 +69,8 @@ const PlatformerSprites = (() => {
       const offset = 2 * (ctx.canvas.width + ctx.canvas.height);
       // Keep the source off canvas while drawing only its shadow at the original position.
       ctx.setTransform(a, b, c, d, e - offset, f);
-      ctx.shadowColor = GAME_THEME.ledGlowColor;
-      ctx.globalAlpha *= ledSampleOpacity;
+      ctx.shadowColor = GAME_THEME.iconGlow.color;
+      ctx.globalAlpha *= sampleOpacity;
       ctx.shadowBlur = glowBlur;
       for (const [x, y] of glowOffsets) {
         ctx.shadowOffsetX = offset + x;
@@ -128,55 +128,60 @@ const PlatformerSprites = (() => {
     return stamp;
   }
 
-  function cachedGlow(sprite, width, height) {
+  function prepare(sprite, width, height) {
+    if (!sprite.layers) return;
     const w = Math.max(1, Math.round(width * pixelRatio));
     const h = Math.max(1, Math.round(height * pixelRatio));
-    const key = [w, h, glowBlur, glowPadding].join('/');
-    let result = sprite.glow.get(key);
-    if (result) {
-      sprite.glow.delete(key);
-      sprite.glow.set(key, result);
-      return result;
-    }
+    if (sprite.stamps.some(stamp => stamp.w === w && stamp.h === h)) return;
     const padding = glowPadding;
     const texture = document.createElement('canvas');
     texture.width = w + padding * 2;
     texture.height = h + padding * 2;
     const ctx = texture.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
+    // Sample thin outlines once when the runner must fit below native resolution.
+    ctx.imageSmoothingEnabled = sprite.sizeScale != null && h < sprite.image.naturalHeight;
+    ctx.imageSmoothingQuality = 'high';
     drawLit(ctx, () => ctx.drawImage(sprite.layers.highlights, padding, padding, w, h));
-    result = { texture, u: padding / w, v: padding / h };
-    sprite.glow.set(key, result);
-    if (sprite.glow.size > maxCachedSizes) sprite.glow.delete(sprite.glow.keys().next().value);
-    return result;
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.drawImage(sprite.layers.fill, padding, padding, w, h);
+    sprite.stamps.push({ texture, w, h, u: padding / w, v: padding / h });
   }
 
   function draw(ctx, sprite, x, y, width, height) {
     if (!sprite.width) return;
-    if (!sprite.layers) {
+    if (!sprite.stamps.length) {
       ctx.drawImage(sprite.image, sprite.left, 0, sprite.width, sprite.image.naturalHeight, x, y, width, height);
       return;
     }
-    const { fill, highlights } = sprite.layers;
-    ctx.drawImage(fill, x, y, width, height);
-    if (glowPadding) {
-      const { texture, u, v } = cachedGlow(sprite, width, height);
-      const padX = width * u;
-      const padY = height * v;
-      ctx.drawImage(texture, x - padX, y - padY, width + padX * 2, height + padY * 2);
-    } else ctx.drawImage(highlights, x, y, width, height);
+    const target = height * pixelRatio;
+    let best = sprite.stamps[0];
+    for (const stamp of sprite.stamps) {
+      if (Math.abs(stamp.h - target) < Math.abs(best.h - target)) best = stamp;
+    }
+    const padX = width * best.u;
+    const padY = height * best.v;
+    ctx.drawImage(best.texture, x - padX, y - padY, width + padX * 2, height + padY * 2);
   }
 
-  function prepare(sprite, width, height) {
-    if (sprite.layers && glowPadding) cachedGlow(sprite, width, height);
+  function prepareBeatLine(lineWidth, length) {
+    const pad = glowPadding;
+    const w = Math.max(1, Math.round(lineWidth * pixelRatio));
+    const h = Math.max(1, Math.round(length * pixelRatio));
+    const texture = document.createElement('canvas');
+    texture.width = w + pad * 2;
+    texture.height = h + pad * 2;
+    const ctx = texture.getContext('2d');
+    ctx.fillStyle = GAME_THEME.ledColor;
+    drawLit(ctx, () => ctx.fillRect(pad, pad, w, h));
+    return { texture, padding: pad / pixelRatio, width: w / pixelRatio, height: h / pixelRatio };
   }
 
-  return { load, loadFrames, draw, drawLit, prepare, prepareGroundGlow, drawGroundGlow, prepareParticle,
-    setDisplayScale(ratio, displayWidth) {
+  return { load, loadFrames, draw, prepareBeatLine, prepare, prepareGroundGlow, drawGroundGlow, prepareParticle,
+    setDisplayScale(ratio, displayHeight) {
       pixelRatio = ratio;
-      const { radius, blur } = ledGlowAtWidth(displayWidth * ratio);
+      const { radius, blur } = ledGlowAtHeight(GAME_THEME.iconGlow, displayHeight * ratio);
       glowBlur = blur;
       glowOffsets = ledHaloOffsets(radius);
-      glowPadding = GAME_THEME.ledGlowOpacity > 0 ? Math.ceil(blur * 2 + radius) : 0;
+      glowPadding = GAME_THEME.iconGlow.opacity > 0 ? Math.ceil(blur * 2 + radius) : 0;
     } };
 })();

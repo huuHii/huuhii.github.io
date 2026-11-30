@@ -11,27 +11,27 @@ const LOBBY_UI = {
   // WELCOME shares the mode title typography.
   modeTitleStyle: {
     font: 'Ari W9500 Condensed Display',
-    fontSize: 9, // percent of the reference screen width
+    fontSize: 22.5, // percent of the LED glass height
     letterSpacing: '0.08em',
-    verticalOffset: 2 // percent of the reference screen width; positive moves down
+    verticalOffset: 5 // percent of the LED glass height; positive moves down
   },
   pressPlayFont: {
     font: 'Ari W9500 Condensed Display',
-    fontSize: 6,
+    fontSize: 15,
     letterSpacing: '0.08em',
-    verticalOffset: 2
+    verticalOffset: 5
   },
-  // Default UI insets for all views, in percent of the reference LED screen width.
-  paddingX: 3.5, // applies to both left and right
-  paddingTop: 3,
-  paddingBottom: 2.4,
+  // Default UI insets for all views, in percent of the LED glass height.
+  paddingX: 8.75, // applies to both left and right
+  paddingTop: 7.5,
+  paddingBottom: 6,
   version: 'v2 6.11.2026',
   practiceHoldLabel: 'PRACTICE',
   // Items appear in array order. Set align to start, center, or end within each slot.
   top: {
-    offset: '0cqw', // additional offset from the top padding
-    gap: '6cqw',
-    fontSize: '2.49cqw',
+    offset: '0cqh', // additional offset from the top padding
+    gap: '15cqh',
+    fontSize: '6.225cqh',
     columns: 'max-content',
     justify: 'center',
     items: [
@@ -40,9 +40,9 @@ const LOBBY_UI = {
     ]
   },
   bottom: {
-    offset: '0cqw', // additional offset from the bottom padding
-    gap: '1cqw',
-    fontSize: '2.49cqw',
+    offset: '0cqh', // additional offset from the bottom padding
+    gap: '2.5cqh',
+    fontSize: '6.225cqh',
     columns: 'minmax(0, 1fr)',
     justify: 'stretch',
     items: [

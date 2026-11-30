@@ -1,25 +1,155 @@
-/* Width drives desired size; available height caps it to keep the layout on screen. */
+/* Screen width/height and edge padding are percentages of the safe stage on that axis.
+   screen.bottom is the preferred bottom edge, measured from the top in % of height.
+   screenButtonGap uses % of height. buttons.gap uses % of the visible face width.
+   buttons.size is % of the largest square that fits. Within the spare room,
+   x goes from left (0) to right (100), and y from top (0) to bottom (100). */
 const GAME_LAYOUT = {
-  // topPadding is the minimum space above the display, as a percentage of safe stage height.
-  landscape: { maxLayoutAspectRatio: 2.2, screenWidth: 64, minAspect: 1.9, maxAspect: 2.8, buttonToScreen: .26, screenBottomAnchor: 65, minScreenButtonGap: 3, sidePadding: 3, topPadding: 7, bottomPadding: 0, buttonGap: 0 },
-  portrait:  { maxLayoutAspectRatio: 0.8, screenWidth: 90, minAspect: 1.65, maxAspect: 2.6, buttonToScreen: 0.55, screenBottomAnchor: 40, minScreenButtonGap: 1, sidePadding: 5, topPadding: 3, bottomPadding: 8, buttonGap: 2 },
-  touchMinScreenButtonGap: 4, // CSS pixels between the display and resting arrows on touch devices.
-  bolts: {
-    inset: 5, // Distance from each edge in vmin.
-    sizePercent: { landscape: 6, portrait: 10 } // Both layers, as a percentage of the game display width.
-  }
+  landscape: {
+    screen: { width: 60, height: 54, bottom: 63 },
+    buttons: { size: 100, gap: 15, x: 50, y: 100 },
+    sidePadding: 3, topPadding: 7, bottomPadding: 9, screenButtonGap: 3
+  },
+  portrait: {
+    screen: { width: 100, height: 50, bottom: 55 },
+    // verticalSpread: 0 leaves only minGap between up/down, 1 fits a full middle row.
+    // horizontalSpread sets the side-button spacing; compact rows also need room beside the center faces.
+    buttons: { size: 100, gap: 0, x: 50, y: 0, horizontalSpread: .1, verticalSpread: 0.5 },
+    sidePadding: 5, topPadding: 3, bottomPadding: 5, screenButtonGap: .9
+  },
+  minGap: 4, // CSS pixels between controls, the housing and the corner bolts.
+  minScreenAspect: 1, // Limit height on narrow screens so the HUD still fits.
+  maxScreenAspect: 2.5, // Maximum width / height of the visible LED glass.
+  hudReferenceAspect: 2.5, // Below this aspect, HUD sizes follow the glass width.
+  arrowSprite: { width: 64, height: 59, gutter: 6 }, // Artwork pixels on each edge.
+  bolts: { inset: 5, size: { landscape: 8, portrait: 9 } } // Percent of the shorter shell edge.
 };
+
+function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order) {
+  const { width, height } = stageRect;
+  const short = Math.min(width, height);
+  const cols = mode === 'landscape' ? 4 : 2;
+  const rows = mode === 'landscape' ? 1 : 3;
+  const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
+  const percent = (base, value) => base * (clamp(value, 0, 100) / 100);
+  const minGap = Math.min(GAME_LAYOUT.minGap, short / 40);
+  const minKey = Math.min(24, short / 12);
+  const minGridWidth = cols * minKey + (cols - 1) * minGap;
+  const minGridHeight = rows * minKey + (rows - 1) * minGap;
+  const shellShort = Math.min(shellRect.width, shellRect.height);
+  const innerCorner = rim.inset + rim.innerRadius * (1 - Math.SQRT1_2);
+  const boltInset = Math.ceil(Math.max(innerCorner, percent(shellShort, GAME_LAYOUT.bolts.inset)));
+  const boltSize = percent(shellShort, GAME_LAYOUT.bolts.size[mode]);
+
+  // The shell follows the visual viewport, while the stage excludes unsafe areas.
+  // Express both the rim and bolt keep-outs in stage coordinates.
+  const sx = shellRect.left - stageRect.left;
+  const sy = shellRect.top - stageRect.top;
+  const side = Math.min(percent(width, cfg.sidePadding), (width - minGridWidth) / 2);
+  const left = Math.max(side, sx + rim.inset);
+  const right = Math.min(width - side, sx + shellRect.width - rim.inset);
+  const rimTop = Math.max(0, sy + rim.inset);
+  const requiredHeight = minKey + minGap + minGridHeight;
+  const bottom = clamp(height - percent(height, cfg.bottomPadding), rimTop + requiredHeight,
+    Math.min(height, sy + shellRect.height - rim.inset));
+  const top = clamp(percent(height, cfg.topPadding), rimTop, bottom - requiredHeight);
+  const clearance = boltInset + boltSize + minGap;
+
+  // A rectangle can pass between the left/right bolts or between the top/bottom bolts.
+  function regions(from, to) {
+    return [
+      { left: Math.max(left, sx + clearance), right: Math.min(right, sx + shellRect.width - clearance), top: from, bottom: to },
+      { left, right, top: Math.max(from, sy + clearance), bottom: Math.min(to, sy + shellRect.height - clearance) }
+    ].filter(r => r.right > r.left && r.bottom > r.top);
+  }
+  function place(region, w, h, x, y) {
+    const left = clamp(x, region.left, region.right - w);
+    const top = clamp(y, region.top, region.bottom - h);
+    return { width: w, height: h, left, top, distance: Math.hypot(left - x, top - y) };
+  }
+
+  // Reserve a usable control row even when the display is moved all the way down.
+  // This reservation is independent of every button adjustment.
+  const screenGap = clamp(percent(height, cfg.screenButtonGap), minGap, bottom - top - minGridHeight - minKey);
+  const screenAreas = regions(top, bottom - minGridHeight - screenGap);
+  const displays = screenAreas.map(area => {
+    const availableWidth = Math.min(Math.max(minKey, percent(width, cfg.screen.width)), area.right - area.left);
+    const h = Math.min(Math.max(minKey, percent(height, cfg.screen.height)), area.bottom - area.top, availableWidth / GAME_LAYOUT.minScreenAspect);
+    const border = 2 * fitScreenFrame.insetAt(h);
+    const w = Math.min(availableWidth, border + (h - border) * GAME_LAYOUT.maxScreenAspect);
+    return place(area, w, h, (width - w) / 2, percent(height, cfg.screen.bottom) - h);
+  });
+  // Prefer the requested size, then the closest legal position at that size.
+  const display = displays.sort((a, b) => b.width * b.height - a.width * a.height || a.distance - b.distance)[0];
+  if (!display) return;
+
+  const padTop = display.top + display.height + screenGap;
+  const sprite = GAME_LAYOUT.arrowSprite;
+  const faceWidth = sprite.width - 2 * sprite.gutter;
+  const faceAspect = arrows ? (sprite.height - 2 * sprite.gutter) / faceWidth : 1;
+  const diamond = mode === 'portrait';
+  const spreadX = diamond ? Math.max(1, cfg.buttons.horizontalSpread) : 1;
+  const spreadY = diamond ? Math.max(0, cfg.buttons.verticalSpread) : 1;
+  // Fit the visible faces. Their transparent glow gutters can extend outside the hit targets.
+  function fitPad(size) {
+    const keyHeight = size * faceAspect;
+    const pitch = size + Math.max(minGap / faceAspect, percent(size, cfg.buttons.gap));
+    const dy = (keyHeight + minGap) * (1 + spreadY) / 2;
+    // When rows overlap vertically, leave horizontal clearance on both sides of the center column.
+    const dx = Math.max(pitch * spreadX, spreadY < 1 ? 2 * (size + minGap) : 0);
+    const keys = diamond
+      ? { red: [0, dy], yellow: [dx / 2, 2 * dy], blue: [dx / 2, 0], green: [dx, dy] }
+      : Object.fromEntries(order.map((color, i) => [color, [i * pitch, 0]]));
+    const w = size + (diamond ? dx : 3 * pitch);
+    const h = keyHeight + (diamond ? 2 * dy : 0);
+    const lastY = bottom - h;
+    if (w > right - left || lastY < padTop) return;
+    const wantedX = left + percent(right - left - w, cfg.buttons.x);
+    const wantedY = padTop + percent(lastY - padTop, cfg.buttons.y);
+    const upper = sy + clearance;
+    const lower = sy + shellRect.height - clearance;
+    const offsets = Object.values(keys);
+    // Side clearance changes only when a face passes a bolt row.
+    const candidates = [wantedY, padTop, lastY];
+    for (const [, y] of offsets) candidates.push(upper - y, lower - y - keyHeight);
+    let best;
+    for (const y of candidates) {
+      if (y < padTop || y > lastY) continue;
+      let lo = left, hi = right - w;
+      for (const [kx, ky] of offsets) {
+        if (y + ky < upper - 1e-8 || y + ky + keyHeight > lower + 1e-8) {
+          lo = Math.max(lo, sx + clearance - kx);
+          hi = Math.min(hi, sx + shellRect.width - clearance - kx - size);
+        }
+      }
+      if (hi < lo) continue;
+      const x = clamp(wantedX, lo, hi);
+      const distance = Math.hypot(x - wantedX, y - wantedY);
+      if (!best || distance < best.distance) best = { left: x, top: y, width: w, height: h, distance };
+    }
+    if (best) return { controls: best, keys, size, keyHeight };
+  }
+  let low = 0, high = Math.min(right - left, (bottom - padTop) / faceAspect);
+  for (let i = 0; i < 30; i++) {
+    const mid = (low + high) / 2;
+    if (fitPad(mid)) low = mid;
+    else high = mid;
+  }
+  const padLayout = fitPad(Math.max(Math.min(minKey, low), percent(low, cfg.buttons.size)));
+  if (padLayout) return { display, ...padLayout, boltInset, boltSize, gutter: padLayout.size * sprite.gutter / faceWidth };
+
+}
 const root = document.documentElement;
 const stage = document.querySelector('.game-stage');
 const screen = document.querySelector('.score-screen');
 const housing = document.querySelector('.display-housing');
 const shellRim = document.querySelector('.shell-rim');
 const pad = document.querySelector('.button-pad');
-const touchLayout = matchMedia('(pointer: coarse)');
+let rim;
 let layoutFrame = 0;
 let settleTimers = [];
 let lastViewport = [];
-let lastStage = [];
+let lastDisplay = [];
+let lastShell = [];
 function update() {
   if (layoutFrame || document.hidden) return;
   layoutFrame = requestAnimationFrame(applyLayout);
@@ -36,65 +166,49 @@ function applyLayout() {
       root.style.setProperty(`--viewport-${name}`, `${viewportSize[index]}px`);
     }
   });
-  const viewportResized = viewportSize[0] !== lastViewport[0] || viewportSize[1] !== lastViewport[1];
   lastViewport = viewportSize;
-  const { width, height } = stage.getBoundingClientRect();
-  if (width <= 0 || height <= 0) return;
-  if (!viewportResized && width === lastStage[0] && height === lastStage[1] && touchLayout.matches === lastStage[2]) return;
-  const mode = width > height ? 'landscape' : 'portrait';
-  const cfg = GAME_LAYOUT[mode];
+  const stageRect = stage.getBoundingClientRect();
+  if (stageRect.width <= 0 || stageRect.height <= 0) return;
+  const mode = stageRect.width > stageRect.height ? 'landscape' : 'portrait';
   root.dataset.orientation = mode;
-  const cols = mode === 'landscape' ? 4 : 2;
-  const rows = mode === 'landscape' ? 1 : 2;
   const shellBounds = shellRim.getBoundingClientRect();
-  const shell = fitOuterBorder(shellBounds.width, shellBounds.height);
-  // Place the bolt's nearest square corner inside the shell's inner arc at 45 degrees.
-  const cornerClearance = shell.inset + shell.innerRadius * (1 - Math.SQRT1_2);
-  const preferredInset = Math.min(viewportSize[0], viewportSize[1]) * GAME_LAYOUT.bolts.inset / 100;
-  root.style.setProperty('--bolt-inset', `${Math.ceil(Math.max(preferredInset, cornerClearance))}px`);
-  const side = Math.max(shell.inset, width * cfg.sidePadding / 100);
-  const gap = width * cfg.buttonGap / 100;
-  const desiredScreenW = width * cfg.screenWidth / 100;
-  const desiredButton = desiredScreenW * cfg.buttonToScreen;
-  const screenMax = width - 2 * side;
-  const desiredRowWidth = cols * desiredButton + (cols - 1) * gap;
-  const desiredGroupWidth = Math.max(desiredScreenW, desiredRowWidth);
-  const widthScale = Math.min(screenMax / desiredScreenW, screenMax / desiredRowWidth);
-  const aspectRatioScale = height * cfg.maxLayoutAspectRatio / desiredGroupWidth;
-  const screenBottom = height * cfg.screenBottomAnchor / 100;
-  const buttonBottom = Math.max(shell.inset, height * cfg.bottomPadding / 100);
-  const buttonGap = Math.max(height * cfg.minScreenButtonGap / 100,
-    touchLayout.matches ? GAME_LAYOUT.touchMinScreenButtonGap : 0);
-  const buttonRoom = Math.max(0, height - screenBottom - buttonBottom - buttonGap);
-  const desiredButtonsHeight = rows * desiredButton + (rows - 1) * gap;
-  const verticalScale = buttonRoom / desiredButtonsHeight;
-  const screenRoom = screenBottom - Math.max(shell.inset, height * cfg.topPadding / 100);
-  const screenHeightScale = screenRoom * cfg.maxAspect / desiredScreenW;
-  const scale = Math.min(1, widthScale, aspectRatioScale, verticalScale, screenHeightScale);
-  const screenW = desiredScreenW * scale;
-  const screenH = Math.min(screenRoom, screenW / cfg.minAspect);
-  const buttonSize = desiredButton * scale;
-  // Ignore transient invalid measurements instead of saving a collapsed layout.
-  if (!Number.isFinite(buttonSize) || buttonSize <= 0 || !Number.isFinite(screenW) || screenW <= 0) return;
-  lastStage = [width, height, touchLayout.matches];
-  root.style.setProperty('--bolt-size', `${screenW * GAME_LAYOUT.bolts.sizePercent[mode] / 100}px`);
-  const scaledGap = gap * scale;
-  housing.style.width = `${screenW}px`;
-  housing.style.height = `${screenH}px`;
-  housing.style.top = `${screenBottom - screenH}px`;
-  const frame = fitScreenFrame(screenW, screenH);
+  if (shellBounds.width !== lastShell[0] || shellBounds.height !== lastShell[1]) {
+    rim = fitOuterBorder(shellBounds.width, shellBounds.height);
+    lastShell = [shellBounds.width, shellBounds.height];
+  }
+  const buttons = Array.from(pad.children);
+  if (buttons.length !== 4) return;
+  const layout = fitHandheld(stageRect, shellBounds, rim, mode, GAME_LAYOUT[mode],
+    pad.dataset.preset === 'arrows-v1', buttons.map(button => button.dataset.color));
+  if (!layout) return;
+  const { display, controls, keys, size, keyHeight, boltInset, boltSize } = layout;
+  pad.style.setProperty('--arrow-gutter', `${layout.gutter}px`);
+  root.style.setProperty('--bolt-inset', `${boltInset}px`);
+  root.style.setProperty('--bolt-size', `${boltSize}px`);
+  for (const [element, bounds] of [[housing, display], [pad, controls]]) {
+    for (const name of ['width', 'height', 'left', 'top']) element.style[name] = `${bounds[name]}px`;
+  }
+  for (const button of buttons) {
+    const [x, y] = keys[button.dataset.color];
+    Object.assign(button.style, { left: x + 'px', top: y + 'px', width: size + 'px', height: keyHeight + 'px' });
+  }
+
+  if (display.width === lastDisplay[0] && display.height === lastDisplay[1]) return;
+  lastDisplay = [display.width, display.height];
+  const frame = fitScreenFrame(display.width, display.height);
   housing.style.setProperty('--screen-inset', `${frame.inset}px`);
   housing.style.setProperty('--glass-radius', `${frame.innerRadius}px`);
-  const glassWidth = screenW - 2 * frame.inset;
-  const glassHeight = screenH - 2 * frame.inset;
-  const unit = Math.min(glassWidth, glassHeight * (538 / 212));
-  screen.style.setProperty('--led-unit', `${unit / 100}px`);
-  const { radius, blur } = ledGlowAtWidth(glassWidth);
+  const glassHeight = display.height - 2 * frame.inset;
+  const hudHeight = Math.min(glassHeight, (display.width - 2 * frame.inset) / GAME_LAYOUT.hudReferenceAspect);
+  screen.style.setProperty('--glass-height', glassHeight + 'px');
+  screen.style.setProperty('--hud-height', hudHeight + 'px');
+  const textGlow = ledGlowAtHeight(GAME_THEME.textGlow, hudHeight);
+  const { radius, blur } = ledGlowAtHeight(GAME_THEME.iconGlow, hudHeight);
   screen.style.setProperty('--led-radius', `${radius}px`);
   screen.style.setProperty('--led-blur', `${blur}px`);
   // Text shadows have no spread parameter. Sample the halo around each glyph.
-  screen.style.setProperty('--led-shadow', ledHaloOffsets(radius).map(([x, y]) =>
-    `${x}px ${y}px ${blur}px var(--led-sample-color)`).join(', '));
+  screen.style.setProperty('--led-shadow', ledHaloOffsets(textGlow.radius).map(([x, y]) =>
+    `${x}px ${y}px ${textGlow.blur}px var(--led-sample-color)`).join(', '));
   document.querySelector('#led-icon-glow feMorphology').setAttribute('radius', radius);
   const blurFilter = document.querySelector('#led-icon-glow feGaussianBlur');
   blurFilter.setAttribute('in', radius > 0 ? 'expanded' : 'SourceAlpha');
@@ -102,18 +216,7 @@ function applyLayout() {
   const glass = GAME_THEME.glass;
   for (const [name, value] of Object.entries({
     offset: glass.shadowOffset, 'shadow-radius': glass.shadowRadius
-  })) screen.style.setProperty(`--glass-${name}`, `${value * unit / 538}px`);
-  pad.style.setProperty('--button-size', `${buttonSize}px`);
-  // Explicit row sizes keep the portrait grid visible when iOS restores it.
-  pad.style.gridTemplateColumns = `repeat(${cols}, var(--button-size))`;
-  pad.style.gridTemplateRows = `repeat(${rows}, var(--button-size))`;
-  pad.style.gap = `${scaledGap}px`;
-  pad.style.width = `${cols * buttonSize + (cols - 1) * scaledGap}px`;
-  pad.style.height = `${rows * buttonSize + (rows - 1) * scaledGap}px`;
-  pad.style.left = '50%';
-  pad.style.bottom = `${buttonBottom}px`;
-  pad.style.transform = 'translateX(-50%)';
-  pad.style.justifyItems = 'center';
+  })) screen.style.setProperty(`--glass-${name}`, `${value * glassHeight / 212}px`);
 }
 update();
 // Bounded rechecks let iOS finish updating its viewport and safe-area insets.
@@ -123,7 +226,6 @@ function settleLayout() {
   settleTimers = [100, 300, 700, 1500].map(delay => setTimeout(update, delay));
 }
 addEventListener('resize', settleLayout);
-touchLayout.addEventListener('change', update);
 addEventListener('orientationchange', settleLayout);
 window.screen.orientation?.addEventListener('change', settleLayout);
 window.visualViewport?.addEventListener('resize', settleLayout);

@@ -32,7 +32,7 @@
       <div class="crt-scene">
         <canvas class="platformer-scene" aria-hidden="true" hidden></canvas>
       </div>
-      <div class="crt-hud">
+      <div class="crt-hud"><div class="hud-sizing">
         <div class="camera-menu-viewport">
           <div class="camera-menu-world">
             <div class="game-hud-position">
@@ -64,13 +64,13 @@
             </div>
           </div>
         </div>
-      </div>
+      </div></div>
       <span class="menu-announcement" role="status"></span>
       <svg class="crt-filter" width="0" height="0" aria-hidden="true" focusable="false">
         <filter id="led-icon-glow" x="-100%" y="-100%" width="300%" height="300%" color-interpolation-filters="sRGB">
           <feMorphology in="SourceAlpha" operator="dilate" result="expanded"/>
           <feGaussianBlur result="halo"/>
-          <feFlood style="flood-color:var(--led-glow-color); flood-opacity:var(--led-glow-opacity)"/>
+          <feFlood style="flood-color:var(--icon-glow-color); flood-opacity:var(--icon-glow-opacity)"/>
           <feComposite in2="halo" operator="in"/>
           <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
         </filter>
@@ -99,6 +99,7 @@
   <script src="menu-transitions.js"></script>
   <script src="settings-config.js"></script>
   <script src="game-ui-config.js"></script>
+  <script src="character-config.js"></script>
   <script src="characters-config.js"></script>
   <script src="highscores-config.js"></script>
   <script src="statistics-config.js"></script>

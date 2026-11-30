@@ -39,13 +39,7 @@ const SCREEN_ANIMATIONS = {
     const messageRect = message.getBoundingClientRect();
     screenWidth = screenRect.width;
     if (!screenWidth) return;
-    track.style.fontSize = '1em';
-    let textWidth = copy.getBoundingClientRect().width;
-    // A stopped menu heading must fit the available content width.
-    if ((animation !== 'scroll-loop' || motion.matches) && textWidth > messageRect.width) {
-      track.style.fontSize = `${messageRect.width / textWidth}em`;
-      textWidth = copy.getBoundingClientRect().width;
-    }
+    const textWidth = copy.getBoundingClientRect().width;
     const gap = screenWidth * (settings.gap || 0) / 100;
     cycle = textWidth + gap || 1;
     start = screenRect.right - messageRect.left + screenWidth * 0.1;

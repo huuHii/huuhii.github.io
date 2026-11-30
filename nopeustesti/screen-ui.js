@@ -1,4 +1,4 @@
-/* Screen typography. The reference width is capped by the display height. */
+/* Screen typography. Sizes and offsets use the width-limited HUD height from layout.js. */
 const SCREEN_FONTS = {
   dsDigit: 'DS-DIGIT',
   ariDisplay: 'Ari W9500 Display',
@@ -14,12 +14,12 @@ const ARIBOLD_FONT = SCREEN_FONTS.ariBold;
 
 const SCREEN_UI_LAYOUT = {
   mainFont: ARICONDENSED_FONT,
-  mainFontSize: 8, // percent of screen container width
+  mainFontSize: 20,
   scoreFont: ARIDISPLAY_FONT,
-  scoreFontSize: 10, // percent of screen width, independent of mainFontSize
-  mainTextVerticalOffset: 2, // percent of screen width; negative moves up, positive moves down
+  scoreFontSize: 25,
+  mainTextVerticalOffset: 5, // Positive moves down.
   bottomFont: ARICONDENSED_FONT,
-  bottomFontSize: 3, // percent of screen container width
+  bottomFontSize: 7.5,
   bottomIconSize: 1, // relative to the bottom font size
   letterSpacing: 0.08
 };
@@ -37,7 +37,7 @@ function formatRunTime(timeMs) {
 
 (() => {
   const display = document.querySelector('.score-screen');
-  const units = value => `calc(${value} * var(--led-unit, 1cqw))`;
+  const units = value => `${value}cqh`;
   for (const [name, style] of [['mode-title', LOBBY_UI.modeTitleStyle], ['press-play', LOBBY_UI.pressPlayFont]]) {
     display.style.setProperty(`--lobby-${name}-font`, `'${style.font}', monospace`);
     display.style.setProperty(`--lobby-${name}-size`, units(style.fontSize));

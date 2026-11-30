@@ -204,9 +204,8 @@
   }
 
   const characterList = element('ul', 'character-menu-list');
-  const characterRows = Array.from({ length: 3 }, (_, index) => {
-    const row = element('li', 'camera-list-row');
-    row.setAttribute(index === 1 ? 'aria-current' : 'aria-hidden', 'true');
+  const characterRows = runners.map(runner => {
+    const row = element('li', 'camera-list-row', runner.name);
     characterList.append(row);
     return row;
   });
@@ -221,7 +220,8 @@
   const characterCounter = buildCharacters();
   function drawCharacters() {
     characterRows.forEach((row, index) => {
-      row.textContent = runners[(runnerIndex + index - 1 + runners.length) % runners.length].name;
+      if (index === runnerIndex) row.setAttribute('aria-current', 'true');
+      else row.removeAttribute('aria-current');
     });
     characterCounter.textContent = counter(runnerIndex, runners.length);
   }

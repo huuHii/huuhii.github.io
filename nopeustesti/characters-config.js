@@ -1,13 +1,7 @@
 const CHARACTERS_MENU = {
   title: 'CHOOSE A RUNNER',
   caption: 'THE WARM-UP TRACK',
-  options: [
-    { id: 'cheetah', name: 'Cheetah', sprite: 'snail.png' },
-    { id: 'rabbit', name: 'Rabbit', sprite: 'snail.png' },
-    { id: 'bear', name: 'Bear', sprite: 'snail.png' },
-    { id: 'snail', name: 'Snail', sprite: 'snail.png' },
-    { id: 'ostrich', name: 'Ostrich', sprite: 'snail.png' }
-  ],
+  options: CHARACTER_CONFIG,
   defaultId: 'snail',
   previewX: 0.3, // fraction of screen width
   groundSpeed: 1.1, // display heights per second

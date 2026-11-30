@@ -11,8 +11,15 @@ const Platformer = (() => {
   const runnerSprites = new Map();
   const seed = Math.floor(Math.random() * 2 ** 32);
   function runnerSprite(runner) {
-    if (!runnerSprites.has(runner.sprite)) runnerSprites.set(runner.sprite, PlatformerSprites.load(runner.sprite, invalidate));
-    return runnerSprites.get(runner.sprite);
+    if (!runnerSprites.has(runner.id)) {
+      const sprite = PlatformerSprites.load(runner.sprite, invalidate);
+      sprite.sizeScale = runner.sizeScale;
+      runnerSprites.set(runner.id, sprite);
+    }
+    return runnerSprites.get(runner.id);
+  }
+  function runnerHeight(sprite) {
+    return sprite?.pixelHeight ? sprite.pixelHeight / canvas.height : layout.player.size * (sprite?.sizeScale ?? 1) * objectScale;
   }
   const obstacleTypes = Object.fromEntries(Object.entries(obstacleSettings.types).map(([name, type]) =>
     [name, { ...type, sprite: PlatformerSprites.load(type.file, invalidate) }]
@@ -43,6 +50,7 @@ const Platformer = (() => {
   const planCoins = WorldCoins.createPlanner(coinRandom);
   const actions = [];
   let width = 0, height = 0, frame = null;
+  let objectScale = 1, travelScale = 1, perspectiveSpread = layout.perspectiveSpread;
   let run = null;
   let fall = null;
   let action = null;
@@ -53,13 +61,14 @@ const Platformer = (() => {
   let cameraNudge = 0;
   let menuPlayer, runnerView, entranceAt, previewPlayer, previewSwap;
   let practiceTempo = 0;
-  const menuSprites = new Set([
-    ...CHARACTERS_MENU.options.map(runnerSprite), ...bumps.sprites, ...clouds.sprites
+  const sceneSprites = new Set([
+    ...CHARACTERS_MENU.options.map(runnerSprite), ...bumps.sprites, ...clouds.sprites,
+    ...Object.values(obstacleTypes).map(type => type.sprite), ...coinFrames
   ]);
-  let warmSize;
-  let menuSpritesLoaded = false;
-  const ready = Promise.all([...menuSprites, coinFrames[0]].map(sprite => sprite.ready)).then(() => {
-    menuSpritesLoaded = true;
+  let warmSize, beatLineStamp;
+  let spritesLoaded = false;
+  const ready = Promise.all([...sceneSprites].map(sprite => sprite.ready)).then(() => {
+    spritesLoaded = true;
     resize();
   });
 
@@ -67,6 +76,10 @@ const Platformer = (() => {
     const bounds = canvas.getBoundingClientRect();
     ({ width, height } = bounds);
     if (!width || !height || !context) return;
+    const portrait = document.documentElement.dataset.orientation === 'portrait' ? layout.portrait : null;
+    objectScale = portrait?.objectScale ?? 1;
+    travelScale = Math.max(0.05, portrait?.travelScale ?? 1);
+    perspectiveSpread = portrait?.perspectiveSpread ?? layout.perspectiveSpread;
     const ratio = Math.min(GRAPHICS_CONFIG.canvasPixelRatioCap, window.devicePixelRatio || 1);
     const pixelWidth = Math.max(1, Math.round(width * ratio));
     const pixelHeight = Math.max(1, Math.round(height * ratio));
@@ -74,16 +87,23 @@ const Platformer = (() => {
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
     context.imageSmoothingEnabled = false;
-    PlatformerSprites.setDisplayScale(ratio, screen.getBoundingClientRect().width);
-    const size = [width, height, ratio].join('/');
-    if (menuSpritesLoaded && warmSize !== size) {
-      prepareMenuGlows();
+    const size = [width, height, ratio, objectScale].join('/');
+    if (spritesLoaded && warmSize !== size) {
+      PlatformerSprites.setDisplayScale(pixelHeight / height, height);
+      prepareSceneTextures();
       warmSize = size;
     }
     invalidate();
   }
   new ResizeObserver(resize).observe(canvas);
   window.addEventListener('resize', resize);
+  function watchPixelRatio() {
+    matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => {
+      resize();
+      watchPixelRatio();
+    }, { once: true });
+  }
+  watchPixelRatio();
 
   function cuePosition(now) {
     const fraction = Math.min(1, Math.max(0, (now - run.startedAt) / run.beatMs));
@@ -153,7 +173,7 @@ const Platformer = (() => {
     updatedAt = now;
   }
   function scaleAt(fromBottom) {
-    return 1 + layout.perspectiveSpread * (1 - fromBottom / layout['ground-line']);
+    return travelScale * (1 + perspectiveSpread * (1 - fromBottom / layout['ground-line']));
   }
   function projectX(worldX, fromBottom) {
     return width / 2 + worldX * height * scaleAt(fromBottom);
@@ -181,17 +201,34 @@ const Platformer = (() => {
   function bumpWidth(sprite, pixel, px) {
     return Math.round(sprite.image.naturalWidth * pixel / px) * px;
   }
-  function prepareMenuGlows() {
+  function prepareSceneTextures() {
     const px = width / canvas.width;
     const py = height / canvas.height;
     const pixel = groundPixel(py);
-    const runnerSize = layout.player.size * height;
+    for (const sprite of sceneSprites) sprite.stamps.length = 0;
     for (const sprite of runnerSprites.values()) {
-      PlatformerSprites.prepare(sprite, spriteWidth(sprite, runnerSize), runnerSize);
+      if (!sprite.width) continue;
+      const sourceHeight = sprite.image.naturalHeight;
+      const target = layout.player.size * sprite.sizeScale * objectScale * canvas.height;
+      const scale = target / sourceHeight;
+      sprite.pixelHeight = scale >= 1 ? sourceHeight * Math.round(scale) : Math.max(1, Math.round(target));
+      sprite.pixelWidth = Math.max(1, Math.round(sprite.width * sprite.pixelHeight / sourceHeight));
+      PlatformerSprites.prepare(sprite, sprite.pixelWidth * py, sprite.pixelHeight * py);
     }
+    for (const depth of Object.values(layout.lanes)) {
+      const coinSize = COINS_CONFIG.sprite.size * objectScale * height * scaleAt(depth) / scaleAt(centerDepth);
+      for (const sprite of coinFrames) {
+        if (sprite.width) PlatformerSprites.prepare(sprite, coinSize * sprite.width / sprite.image.naturalHeight, coinSize);
+      }
+      for (const type of Object.values(obstacleTypes)) {
+        const size = height * obstacleSize({ type, depth });
+        if (type.sprite.width) PlatformerSprites.prepare(type.sprite, spriteWidth(type.sprite, size), size);
+      }
+    }
+    if (settings.showBeatLines) beatLineStamp = PlatformerSprites.prepareBeatLine(settings.beatLineWidth, height * layout['ground-line']);
     for (const sprite of clouds.sprites) {
       for (const fraction of cloudSizes) {
-        const size = fraction * height;
+        const size = fraction * height * objectScale;
         PlatformerSprites.prepare(sprite, spriteWidth(sprite, size), size);
       }
     }
@@ -249,16 +286,16 @@ const Platformer = (() => {
   }
   function drawClouds(camera) {
     const config = clouds.config;
-    const parallax = MENU_TRANSITIONS.skyParallax * width / height;
+    const parallax = MENU_TRANSITIONS.skyParallax * width / (height * travelScale);
     const travel = cloudDistance + camera.x * parallax;
-    const cloudWidth = item => spriteWidth(item.sprite, item.size * height);
-    const halfSpan = width / (2 * height);
+    const cloudWidth = item => spriteWidth(item.sprite, item.size * height * objectScale);
+    const halfSpan = width / (2 * height * travelScale);
     updateTrack(clouds, travel - halfSpan - .5, travel + halfSpan);
     context.globalAlpha = config.opacity;
     for (let band = Math.floor(camera.y); band <= Math.min(0, Math.ceil(camera.y)); band++) {
       for (const cloud of clouds.items) {
         if (!cloud.sprite?.image.naturalWidth) continue;
-        const size = cloud.size * height;
+        const size = cloud.size * height * objectScale;
         // Stagger the cloud decks so each level of sky has a different silhouette.
         const fromBottom = band % 2 ? config.fromBottom[1] + config.fromBottom[0] - cloud.fromBottom : cloud.fromBottom;
         drawScenery(cloud, projectX(cloud.x - travel, layout['ground-line']),
@@ -296,20 +333,25 @@ const Platformer = (() => {
   function drawGround(distance, beatDistance) {
     const horizon = layout['ground-line'];
     const horizonY = projectY(horizon);
-    if (settings.showBeatLines) {
-      const halfSpan = width / (2 * height);
+    if (beatLineStamp) {
+      const halfSpan = width / (2 * height * travelScale);
       const firstBeat = Math.ceil((beatDistance - halfSpan - beatLineX(0)) / layout.beatSpacing);
-      context.lineWidth = settings.beatLineWidth;
-      context.strokeStyle = GAME_THEME.ledColor;
       context.globalAlpha = settings.beatLineOpacity;
-      const lines = new Path2D();
+      const stamp = beatLineStamp;
       for (let beat = firstBeat; ; beat++) {
         const worldX = beatLineX(beat) - beatDistance;
         if (worldX > halfSpan) break;
-        lines.moveTo(projectX(worldX, horizon), horizonY);
-        lines.lineTo(projectX(worldX, 0), height);
+        const x = projectX(worldX, horizon);
+        const dx = projectX(worldX, 0) - x;
+        const dy = height - horizonY;
+        context.save();
+        context.translate(x, horizonY);
+        context.rotate(-Math.atan2(dx, dy));
+        context.scale(1, Math.hypot(dx, dy) / stamp.height);
+        context.drawImage(stamp.texture, -stamp.width / 2 - stamp.padding, -stamp.padding,
+          stamp.width + 2 * stamp.padding, stamp.height + 2 * stamp.padding);
+        context.restore();
       }
-      PlatformerSprites.drawLit(context, () => context.stroke(lines));
     }
 
     // Align the line and the bottom row of each bump to the same backing pixels.
@@ -317,7 +359,7 @@ const Platformer = (() => {
     const py = height / canvas.height;
     const pixel = groundPixel(py);
     const y = Math.round((horizonY - pixel / 2) / py) * py;
-    const halfSpan = width / (2 * height);
+    const halfSpan = width / (2 * height * travelScale);
     updateTrack(bumps, distance - halfSpan - .5, distance + halfSpan);
     context.fillStyle = GAME_THEME.ledColor;
     context.globalAlpha = settings.groundLineOpacity;
@@ -340,7 +382,8 @@ const Platformer = (() => {
     context.globalAlpha = 1;
   }
   function obstacleSize({ type, depth }) {
-    return type.hangFromBottom === undefined ? type.size * scaleAt(depth) / scaleAt(centerDepth) : type.size;
+    const size = type.size * objectScale;
+    return type.hangFromBottom === undefined ? size * scaleAt(depth) / scaleAt(centerDepth) : size;
   }
   function drawObstacle(obstacle, viewDistance) {
     const { type, depth } = obstacle;
@@ -355,7 +398,7 @@ const Platformer = (() => {
       const swing = swingTravel > 0 ?
         Math.sin(groundDistance / swingTravel * 2 * Math.PI) * type.swingDegrees * Math.PI / 180 : 0;
       context.save();
-      context.translate(x, projectY(type.hangFromBottom) - size);
+      context.translate(x, projectY(depth + (type.hangFromBottom - depth) * objectScale) - size);
       context.rotate(swing);
       PlatformerSprites.draw(context, type.sprite, -w / 2, 0, w, size);
       context.restore();
@@ -364,14 +407,16 @@ const Platformer = (() => {
     }
   }
   function drawPlayer(pose, player, x) {
-    if (!player?.image.naturalWidth) return;
-    const size = layout.player.size * height * (scaleAt(pose.fromBottom) / scaleAt(centerDepth));
-    const w = spriteWidth(player, size);
+    if (!player?.pixelHeight) return;
+    const px = width / canvas.width;
+    const py = height / canvas.height;
+    const size = player.pixelHeight * py;
+    const w = player.pixelWidth * px;
     if (x + w < 0 || x - w > width) return;
-    const y = projectY(pose.fromBottom + layout.player.fromBottom + pose.lift);
+    const y = projectY(pose.fromBottom + (layout.player.fromBottom + pose.lift) * objectScale);
     if (!pose.roll) {
-      const h = size * pose.heightScale;
-      PlatformerSprites.draw(context, player, x - w / 2, y - h, w, h);
+      const h = Math.max(1, Math.round(player.pixelHeight * pose.heightScale)) * py;
+      PlatformerSprites.draw(context, player, Math.round((x - w / 2) / px) * px, Math.round(y / py) * py - h, w, h);
       return;
     }
     // Squash after rotating, and keep the rotated sprite's lower edge at lane height.
@@ -407,13 +452,13 @@ const Platformer = (() => {
         if ((coin.depth >= playerDepth) !== behindPlayer) continue;
         const scale = scaleAt(coin.depth);
         const perspective = scale / scaleAt(centerDepth);
-        const h = COINS_CONFIG.sprite.size * height * perspective;
+        const h = COINS_CONFIG.sprite.size * objectScale * height * perspective;
         const w = h * sprite.width / sprite.image.naturalHeight;
         const travel = beatOrigin + coin.position * layout.beatSpacing - viewDistance;
         const x = (layout.player.x + coin.xOffset) * width + travel * height * scale;
         if (x < -w || x > width + w) continue;
-        const body = COINS_CONFIG.pickupHeight * layout.player.size * perspective * coin.heightScale;
-        const y = projectY(coin.depth + layout.player.fromBottom + coin.lift + body);
+        const body = COINS_CONFIG.pickupHeight * runnerHeight(menuPlayer) * perspective * coin.heightScale;
+        const y = projectY(coin.depth + (layout.player.fromBottom + coin.lift) * objectScale + body);
         PlatformerSprites.draw(context, sprite, x - w / 2, y - h / 2, w, h);
       }
     }
@@ -458,7 +503,7 @@ const Platformer = (() => {
     const obstacleRadius = type.sprite.image.naturalWidth ? spriteWidth(type.sprite, size) / 2 : size / 2;
     // Include the spikeball's full sweep so it cannot swing back into a returning player.
     const swing = type.swingSeconds > 0 ? size * Math.sin(Math.abs(type.swingDegrees) * Math.PI / 180) : 0;
-    const playerSize = layout.player.size * scaleAt(layout.lanes.right) / scaleAt(centerDepth);
+    const playerSize = runnerHeight(menuPlayer);
     const playerWidth = menuPlayer?.image.naturalWidth ? spriteWidth(menuPlayer, playerSize) : playerSize;
     const rotating = action.config.turnsPerBeat || action.from.roll !== 0;
     const playerRadius = (rotating ? Math.hypot(playerWidth, playerSize) : playerWidth) / 2;
@@ -524,7 +569,7 @@ const Platformer = (() => {
       const gameDistance = groundDistance - cameraNudge * cameraScale;
       const distance = gameDistance + camera.x * cameraScale;
       context.save();
-      context.translate(0, -camera.y * height);
+      context.translate(0, -Math.round(camera.y * canvas.height) * height / canvas.height);
       drawClouds(camera);
       if (camera.y > -layout['ground-line'] && camera.y < 1) {
         drawGroundParticles(distance);
@@ -536,17 +581,17 @@ const Platformer = (() => {
           const recovering = fall?.recoveryMs != null;
           let pose;
           if (recovering) {
-            const leftEdge = -layout.player.size * height / width;
+            const leftEdge = -runnerHeight(menuPlayer) * height / width;
             pose = MenuCamera.reducedMotion ? PlayerAnimations.rest : PlayerAnimations.recoveryPose(fall, fallSeconds, leftEdge);
           } else {
             pose = fall ? PlayerAnimations.fallPose(fall.pose, fallSeconds) : updatePlayer();
           }
           if (!fall) collectCoins();
           const runner = recovering ? gameDistance : runnerDistance();
-          const left = gameDistance - width / (2 * height);
+          const left = gameDistance - width / (2 * height * travelScale);
           // An obstacle can leave the camera before the runner reaches it.
           const discardBefore = Math.min(left, runner - layout.beatSpacing);
-          while (obstacles.length && obstacleX(obstacles[0]) + obstacleSize(obstacles[0]) < discardBefore) obstacles.shift();
+          while (obstacles.length && obstacleX(obstacles[0]) + obstacleSize(obstacles[0]) / travelScale < discardBefore) obstacles.shift();
           context.globalAlpha = obstacleOpacity;
           for (const obstacle of obstacles) {
             if (obstacle.depth >= pose.fromBottom) drawObstacle(obstacle, gameDistance);
