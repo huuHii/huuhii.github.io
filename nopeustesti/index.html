@@ -19,14 +19,16 @@
     <span class="startup-spinner" aria-hidden="true"></span>
   </div>
   <div class="corner-bolts" aria-hidden="true">
+    <div class="shell-rim pixel-frame"></div>
     <span class="corner-bolt top left"><img src="assets/handheld-parts/pixel-bolt.png" alt=""></span>
     <span class="corner-bolt top right"><img src="assets/handheld-parts/pixel-bolt.png" alt=""></span>
     <span class="corner-bolt bottom left"><img src="assets/handheld-parts/pixel-bolt.png" alt=""></span>
     <span class="corner-bolt bottom right"><img src="assets/handheld-parts/pixel-bolt.png" alt=""></span>
   </div>
   <main class="game-stage" aria-label="Nopeustesti reaction game" inert>
+    <div class="display-housing">
+      <div class="screen-rim pixel-frame" aria-hidden="true"></div>
     <section class="score-screen" aria-label="Game display">
-      <img class="screen-art" src="assets/led-screen-new.png" alt="">
       <div class="crt-scene">
         <canvas class="platformer-scene" aria-hidden="true" hidden></canvas>
       </div>
@@ -65,14 +67,24 @@
       </div>
       <span class="menu-announcement" role="status"></span>
       <svg class="crt-filter" width="0" height="0" aria-hidden="true" focusable="false">
+        <filter id="led-icon-glow" x="-100%" y="-100%" width="300%" height="300%" color-interpolation-filters="sRGB">
+          <feMorphology in="SourceAlpha" operator="dilate" result="expanded"/>
+          <feGaussianBlur result="halo"/>
+          <feFlood style="flood-color:var(--led-glow-color); flood-opacity:var(--led-glow-opacity)"/>
+          <feComposite in2="halo" operator="in"/>
+          <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
         <filter id="crt-curvature" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
           <feImage x="0" y="0" result="field" preserveAspectRatio="none"></feImage>
           <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
         </filter>
       </svg>
     </section>
+    </div>
     <section class="button-pad" aria-label="Game buttons"></section>
   </main>
+  <script src="pixel-handheld-config.js"></script>
+  <script src="pixel-handheld.js"></script>
   <script src="layout.js"></script>
   <script src="lobby-config.js"></script>
   <script src="screen-ui.js"></script>

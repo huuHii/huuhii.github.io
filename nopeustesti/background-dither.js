@@ -1,52 +1,58 @@
 (() => {
   const { topColor, bottomColor } = GAME_THEME.background;
-  const { pixelSize, transitionStart, transitionEnd, curve } = BACKGROUND_DITHER_CONFIG;
-  const root = document.documentElement;
-
-  // One horizontal repeat of a 4×4 Bayer matrix is enough for the whole page.
-  const bayer = [
-    [0, 8, 2, 10],
-    [12, 4, 14, 6],
-    [3, 11, 1, 9],
-    [15, 7, 13, 5]
-  ];
+  const { pixelSize, layers = 17 } = BACKGROUND_DITHER_CONFIG;
   const size = Math.max(1, Math.round(pixelSize));
+  const bayer = [
+    [0, 48, 12, 60, 3, 51, 15, 63],
+    [32, 16, 44, 28, 35, 19, 47, 31],
+    [8, 56, 4, 52, 11, 59, 7, 55],
+    [40, 24, 36, 20, 43, 27, 39, 23],
+    [2, 50, 14, 62, 1, 49, 13, 61],
+    [34, 18, 46, 30, 33, 17, 45, 29],
+    [10, 58, 6, 54, 9, 57, 5, 53],
+    [42, 26, 38, 22, 41, 25, 37, 21]
+  ];
+  const cells = bayer.length ** 2;
   const tile = document.createElement('canvas');
-  tile.width = bayer.length * size;
+  tile.width = cells * size;
   const context = tile.getContext('2d');
   if (!context) return;
 
-  let previousDimensions;
   function draw() {
     const height = document.body.clientHeight;
-    const style = getComputedStyle(document.body);
-    const top = parseFloat(style.getPropertyValue('--background-inset-top')) || 0;
-    const bottom = parseFloat(style.getPropertyValue('--background-inset-bottom')) || 0;
-    const dimensions = [height, top, bottom].join(',');
-    if (!height || dimensions === previousDimensions) return;
-    previousDimensions = dimensions;
+    if (!height) return;
     tile.height = height;
     context.fillStyle = topColor;
     context.fillRect(0, 0, tile.width, height);
     context.fillStyle = bottomColor;
 
-    const rows = Math.ceil(height / size);
-    for (let row = 0; row < rows; row++) {
-      const position = (row * size - top) / Math.max(1, height - top - bottom - size);
-      const progress = transitionEnd > transitionStart
-        ? Math.min(1, Math.max(0, (position - transitionStart) / (transitionEnd - transitionStart)))
-        : Number(position >= transitionStart);
-      const coverage = Math.pow(progress, Math.max(0.01, curve)) * 16;
-      const thresholds = bayer[row % bayer.length];
-      for (let column = 0; column < thresholds.length; column++) {
-        if (coverage > thresholds[column] + 0.5) {
-          context.fillRect(column * size, row * size, size, size);
+    const count = Math.min(height, cells - 1, Math.max(1, Math.round(layers)));
+    for (let band = 0; band < count; band++) {
+      const start = Math.round(band * height / count);
+      const end = Math.round((band + 1) * height / count);
+      const coverage = Math.round((band + 1) * cells / (count + 1));
+      for (let y = start; y < end;) {
+        const row = Math.floor(y / size);
+        const next = Math.min(end, (row + 1) * size);
+        for (let column = 0; column < cells; column++) {
+          // Stagger adjacent Bayer tiles so even a one-row band contains both colors.
+          const phase = Math.floor(column / bayer.length);
+          if (bayer[(row + phase) % bayer.length][column % bayer.length] < coverage) {
+            context.fillRect(column * size, y, size, next - y);
+          }
         }
+        y = next;
       }
     }
-    root.style.setProperty('--background-dither', `url("${tile.toDataURL()}")`);
+    document.documentElement.style.setProperty('--background-dither', `url("${tile.toDataURL()}")`);
   }
 
   draw();
-  new ResizeObserver(draw).observe(document.body);
+  let previousHeight = document.body.clientHeight;
+  new ResizeObserver(() => {
+    if (document.body.clientHeight !== previousHeight) {
+      draw();
+      previousHeight = document.body.clientHeight;
+    }
+  }).observe(document.body);
 })();

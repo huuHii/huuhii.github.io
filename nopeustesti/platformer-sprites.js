@@ -2,6 +2,8 @@ const PlatformerSprites = (() => {
   const maxCachedSizes = 12;
   let pixelRatio = 1;
   let glowBlur = 0; // Backing-store pixels, including the display scale and pixel ratio.
+  let glowOffsets = [];
+  let glowPadding = 0;
   let groundGlow;
   let particleGlowKey;
   const particleTextures = new Map();
@@ -24,6 +26,9 @@ const PlatformerSprites = (() => {
       pixels[i + 3] = 0;
     }
     fillCtx.putImageData(fillPixels, 0, 0);
+    fillCtx.globalCompositeOperation = 'source-in';
+    fillCtx.fillStyle = GAME_THEME.screenColor;
+    fillCtx.fillRect(0, 0, width, height);
     highlightCtx.putImageData(highlightPixels, 0, 0);
     highlightCtx.globalCompositeOperation = 'source-in';
     highlightCtx.fillStyle = GAME_THEME.ledColor;
@@ -58,28 +63,31 @@ const PlatformerSprites = (() => {
   }
 
   function drawLit(ctx, paint) {
-    if (glowBlur > 0) {
+    if (glowPadding) {
       ctx.save();
       const { a, b, c, d, e, f } = ctx.getTransform();
       const offset = 2 * (ctx.canvas.width + ctx.canvas.height);
-      // Move the sharp shape off canvas and offset its shadow back onto the scene.
+      // Keep the source off canvas while drawing only its shadow at the original position.
       ctx.setTransform(a, b, c, d, e - offset, f);
-      ctx.shadowOffsetX = offset;
       ctx.shadowColor = GAME_THEME.ledGlowColor;
-      ctx.globalAlpha *= GAME_THEME.ledGlowOpacity;
+      ctx.globalAlpha *= ledSampleOpacity;
       ctx.shadowBlur = glowBlur;
-      paint();
+      for (const [x, y] of glowOffsets) {
+        ctx.shadowOffsetX = offset + x;
+        ctx.shadowOffsetY = y;
+        paint();
+      }
       ctx.restore();
     }
     paint();
   }
 
   function prepareGroundGlow(pixel) {
-    if (!glowBlur) return;
+    if (!glowPadding) return;
     const rows = Math.max(1, Math.round(pixel * pixelRatio));
-    const key = [rows, glowBlur].join('/');
+    const key = [rows, glowBlur, glowPadding].join('/');
     if (groundGlow?.key !== key) {
-      const pad = Math.ceil(glowBlur * 2);
+      const pad = glowPadding;
       const texture = document.createElement('canvas');
       texture.width = pad * 2 + 1;
       texture.height = pad * 2 + rows;
@@ -102,13 +110,13 @@ const PlatformerSprites = (() => {
   }
 
   function prepareParticle(columns, rows) {
-    const key = [rows, glowBlur].join('/');
+    const key = [rows, glowBlur, glowPadding].join('/');
     if (particleGlowKey !== key) {
       particleTextures.clear();
       particleGlowKey = key;
     }
     if (particleTextures.has(columns)) return particleTextures.get(columns);
-    const pad = Math.ceil(glowBlur * 2);
+    const pad = glowPadding;
     const texture = document.createElement('canvas');
     texture.width = columns + pad * 2;
     texture.height = rows + pad * 2;
@@ -123,14 +131,14 @@ const PlatformerSprites = (() => {
   function cachedGlow(sprite, width, height) {
     const w = Math.max(1, Math.round(width * pixelRatio));
     const h = Math.max(1, Math.round(height * pixelRatio));
-    const key = [w, h, glowBlur].join('/');
+    const key = [w, h, glowBlur, glowPadding].join('/');
     let result = sprite.glow.get(key);
     if (result) {
       sprite.glow.delete(key);
       sprite.glow.set(key, result);
       return result;
     }
-    const padding = Math.ceil(glowBlur * 2);
+    const padding = glowPadding;
     const texture = document.createElement('canvas');
     texture.width = w + padding * 2;
     texture.height = h + padding * 2;
@@ -151,7 +159,7 @@ const PlatformerSprites = (() => {
     }
     const { fill, highlights } = sprite.layers;
     ctx.drawImage(fill, x, y, width, height);
-    if (glowBlur > 0) {
+    if (glowPadding) {
       const { texture, u, v } = cachedGlow(sprite, width, height);
       const padX = width * u;
       const padY = height * v;
@@ -160,12 +168,15 @@ const PlatformerSprites = (() => {
   }
 
   function prepare(sprite, width, height) {
-    if (sprite.layers && glowBlur > 0) cachedGlow(sprite, width, height);
+    if (sprite.layers && glowPadding) cachedGlow(sprite, width, height);
   }
 
   return { load, loadFrames, draw, drawLit, prepare, prepareGroundGlow, drawGroundGlow, prepareParticle,
     setDisplayScale(ratio, displayWidth) {
       pixelRatio = ratio;
-      glowBlur = GAME_THEME.ledGlowOpacity > 0 ? ledGlowBlurAtWidth(displayWidth) * ratio : 0;
+      const { radius, blur } = ledGlowAtWidth(displayWidth * ratio);
+      glowBlur = blur;
+      glowOffsets = ledHaloOffsets(radius);
+      glowPadding = GAME_THEME.ledGlowOpacity > 0 ? Math.ceil(blur * 2 + radius) : 0;
     } };
 })();
