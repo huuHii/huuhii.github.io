@@ -1,5 +1,4 @@
-// Generate a nine-slice border once. CSS keeps the four corners square and tiles
-// the four-pixel repeat along each straight edge as the viewport changes.
+// Generate one stamp, then tile its edges directly onto each visible frame.
 function createPixelFrame(element, config) {
   const bands = config.stripes.flatMap(stripe => Array(Math.max(0, Math.round(stripe.width))).fill(stripe));
   const radius = Math.max(0, Math.round(config.radius));
@@ -28,13 +27,33 @@ function createPixelFrame(element, config) {
       brush.fillRect(x, y, 1, 1);
     }
   }
-  element.style.borderImageSource = `url("${stamp.toDataURL()}")`;
-  element.style.borderImageSlice = corner;
+  const ctx = element.getContext('2d');
   return function fit(width, height) {
     const shortSide = Math.min(width, height);
     const scale = Math.min(1, shortSide / 270);
     const pixel = Math.min(Math.max(1, Math.round(config.pixelSize * scale)), shortSide / (corner * 2 + 4));
-    element.style.borderWidth = `${corner * pixel}px`;
+    const w = Math.round(width / pixel);
+    const h = Math.round(height / pixel);
+    element.width = w;
+    element.height = h;
+    for (const x of [0, w - corner]) {
+      const sx = x === 0 ? 0 : side - corner;
+      for (const y of [0, h - corner]) {
+        const sy = y === 0 ? 0 : side - corner;
+        ctx.drawImage(stamp, sx, sy, corner, corner, x, y, corner, corner);
+      }
+      for (let y = corner; y < h - corner; y += 4) {
+        const n = Math.min(4, h - corner - y);
+        ctx.drawImage(stamp, sx, corner, corner, n, x, y, corner, n);
+      }
+    }
+    for (const y of [0, h - corner]) {
+      const sy = y === 0 ? 0 : side - corner;
+      for (let x = corner; x < w - corner; x += 4) {
+        const n = Math.min(4, w - corner - x);
+        ctx.drawImage(stamp, corner, sy, n, corner, x, y, n, corner);
+      }
+    }
     return { inset: bands.length * pixel, innerRadius: Math.max(0, radius - bands.length) * pixel };
   };
 }

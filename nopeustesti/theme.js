@@ -1,16 +1,16 @@
 /* Handheld shell and LED display palette. */
 const GAME_THEME = {
   handheldBg: '#83313c',
-  background: { topColor: '#df6648', bottomColor: '#ad241f' },
+  background: { topColor: '#ff584c', bottomColor: '#b90f0f' },
   bolts: {
     faceBrightness: .85, // Metal face only. 1 is original, 0.8 darker, 1.2 brighter.
     recessDarkness: 0.15, // Fraction of black mixed into the local shell color (0–1).
     tintStrength: .6,   // Amount of shell hue on the metal face (0–1).
     hueOffset: 0          // Degrees to rotate the face tint away from the shell hue.
   },
-  screenColor: '#70120b', // Glass base and gray sprite interiors.
+  screenColor: '#701111', // Glass base and gray sprite interiors.
   // Distances are CSS pixels at a 538px display width. Colors accept CSS alpha.
-  glass: { shadowColor: '#1c091bd9', shadowRadius: 25, shadowOffset: 4,
+  glass: { shadowColor: '#1c0909c5', shadowRadius: 20, shadowOffset: 5,
     reflectionColor: '#ff9d9d25', reflectionAngle: 0 }, // 0 lights the top, 45 lights the upper left.
   ledColor: '#ff9778',
   ledGlowColor: '#ff6a56',

@@ -2,7 +2,7 @@
 // Stripes run outside to inside. shade faces down/right; dither adds a second ink.
 const PIXEL_HANDHELD_CONFIG = {
   screenFrame: {
-    pixelSize: 2, radius: 22,
+    pixelSize: 2, radius: 30,
     stripes: [
       { width: 2, color: '#6b2330', shade: '#43182b' },
       { width: 1, color: '#ffac72', shade: '#8c3040' },
@@ -13,7 +13,7 @@ const PIXEL_HANDHELD_CONFIG = {
   },
   outerBorder: {
     outsideColor: GAME_THEME.handheldBg,
-    pixelSize: 2, radius: 12,
+    pixelSize: 3, radius: 20,
     stripes: [
       { width: 2, color: GAME_THEME.handheldBg, shade: '#552131' },
       { width: 3, color: '#f6865d', shade: '#a8393e', dither: '#cc5348' },

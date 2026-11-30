@@ -13,6 +13,7 @@ const root = document.documentElement;
 const stage = document.querySelector('.game-stage');
 const screen = document.querySelector('.score-screen');
 const housing = document.querySelector('.display-housing');
+const shellRim = document.querySelector('.shell-rim');
 const pad = document.querySelector('.button-pad');
 const touchLayout = matchMedia('(pointer: coarse)');
 let layoutFrame = 0;
@@ -35,16 +36,22 @@ function applyLayout() {
       root.style.setProperty(`--viewport-${name}`, `${viewportSize[index]}px`);
     }
   });
+  const viewportResized = viewportSize[0] !== lastViewport[0] || viewportSize[1] !== lastViewport[1];
   lastViewport = viewportSize;
   const { width, height } = stage.getBoundingClientRect();
   if (width <= 0 || height <= 0) return;
-  if (width === lastStage[0] && height === lastStage[1] && touchLayout.matches === lastStage[2]) return;
+  if (!viewportResized && width === lastStage[0] && height === lastStage[1] && touchLayout.matches === lastStage[2]) return;
   const mode = width > height ? 'landscape' : 'portrait';
   const cfg = GAME_LAYOUT[mode];
   root.dataset.orientation = mode;
   const cols = mode === 'landscape' ? 4 : 2;
   const rows = mode === 'landscape' ? 1 : 2;
-  const shell = fitOuterBorder(width, height);
+  const shellBounds = shellRim.getBoundingClientRect();
+  const shell = fitOuterBorder(shellBounds.width, shellBounds.height);
+  // Place the bolt's nearest square corner inside the shell's inner arc at 45 degrees.
+  const cornerClearance = shell.inset + shell.innerRadius * (1 - Math.SQRT1_2);
+  const preferredInset = Math.min(viewportSize[0], viewportSize[1]) * GAME_LAYOUT.bolts.inset / 100;
+  root.style.setProperty('--bolt-inset', `${Math.ceil(Math.max(preferredInset, cornerClearance))}px`);
   const side = Math.max(shell.inset, width * cfg.sidePadding / 100);
   const gap = width * cfg.buttonGap / 100;
   const desiredScreenW = width * cfg.screenWidth / 100;
@@ -108,7 +115,6 @@ function applyLayout() {
   pad.style.transform = 'translateX(-50%)';
   pad.style.justifyItems = 'center';
 }
-root.style.setProperty('--bolt-inset', `${GAME_LAYOUT.bolts.inset}vmin`);
 update();
 // Bounded rechecks let iOS finish updating its viewport and safe-area insets.
 function settleLayout() {
