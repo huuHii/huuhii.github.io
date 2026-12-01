@@ -1,7 +1,9 @@
 // Use a finer artwork grid on compact viewports in either orientation.
 function handheldArtworkScale() {
   const shortSide = Math.min(window.innerWidth, window.innerHeight);
-  return Math.max(0.6, Math.min(1, shortSide / 720));
+  const progress = Math.max(0, Math.min(1, (shortSide - 400) / (720 - 400)));
+  const compactScale = 0.35;
+  return compactScale + (1 - compactScale) * progress;
 }
 
 // Geometry is in artwork pixels. pixelSize is the preferred CSS size of one pixel.

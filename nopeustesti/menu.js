@@ -22,8 +22,10 @@
   function fitList(id, viewport, rows, selected, update) {
     listObservers.get(id)?.disconnect();
     if (!rows.length) return;
-    const up = icon('list-scroll-arrow led-arrow led-arrow-up');
-    const down = icon('list-scroll-arrow led-arrow led-arrow-down');
+    const up = element('span', 'list-scroll-arrow list-scroll-up');
+    const down = element('span', 'list-scroll-arrow list-scroll-down');
+    up.setAttribute('aria-hidden', 'true');
+    down.setAttribute('aria-hidden', 'true');
     viewport.append(up, down);
     function fit() {
       if (!viewport.clientHeight) return;

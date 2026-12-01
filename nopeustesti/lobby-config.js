@@ -1,4 +1,4 @@
-const LOBBY_RIGHT_ARROW = { icon: 'led-arrow led-arrow-right', label: 'right arrow' };
+const LOBBY_RIGHT_ARROW = { icon: 'led-arrow led-arrow-pixel', label: 'right arrow' };
 
 const LOBBY_UI = {
   // Each hold starts when the text reaches the center.

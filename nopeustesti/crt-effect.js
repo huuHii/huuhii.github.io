@@ -1,5 +1,5 @@
 const CRT_SETTINGS = {
-  enabled: true,
+  enabled: false,
   curvatureEnabled: false, // Set false for a flat screen with the other CRT effects still active.
   // Distances in pixels and speeds are measured at the artwork's 212px height.
   // Positive speeds move down, negative speeds move up.
