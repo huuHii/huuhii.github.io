@@ -179,6 +179,10 @@ const PlatformerSprites = (() => {
   return { load, loadFrames, draw, prepareBeatLine, prepare, prepareGroundGlow, drawGroundGlow, prepareParticle,
     setDisplayScale(ratio, displayHeight) {
       pixelRatio = ratio;
+      if (!GRAPHICS_CONFIG.glowEnabled) {
+        glowPadding = 0;
+        return;
+      }
       const { radius, blur } = ledGlowAtHeight(GAME_THEME.iconGlow, displayHeight * ratio);
       glowBlur = blur;
       glowOffsets = ledHaloOffsets(radius);

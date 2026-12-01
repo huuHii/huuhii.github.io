@@ -354,7 +354,7 @@ body::before, .startup-splash {
 .settings-menu-list [aria-current]::after { right:0; border-left:var(--menu-triangle-depth) solid currentColor; }
 .settings-meter { display:flex; flex:none; gap:1.5cqh; }
 .settings-meter span { width:5cqh; height:3.625cqh; border:1px solid currentColor; opacity:.48; }
-.settings-meter .is-filled { background:currentColor; box-shadow:0 0 var(--led-blur) var(--led-radius) var(--led-glow); opacity:1; }
+.settings-meter .is-filled { background:currentColor; box-shadow:var(--led-meter-shadow, 0 0 var(--led-blur) var(--led-radius) var(--led-glow)); opacity:1; }
 .camera-panel[data-menu="characters"] { grid-template-areas:"heading heading" ". list" "navigation navigation"; grid-template-columns:1.3fr 1fr; }
 .camera-panel[data-menu="characters"] .camera-panel-heading { grid-area:heading; }
 .camera-panel[data-menu="characters"] .camera-panel-nav { grid-area:navigation; border-top:0; }

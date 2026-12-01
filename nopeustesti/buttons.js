@@ -40,7 +40,9 @@
     art.style.setProperty('--arrow-saturation', config.buttonSaturation[direction]);
     const cap = document.createElement('span');
     cap.className = 'arrow-cap';
-    cap.append(sprite(`${base}-button.png`), sprite(`${base}-button-lit.png`, 'arrow-lit'));
+    const litFace = sprite(`${base}-button-lit.png`, 'arrow-lit');
+    if (!GRAPHICS_CONFIG.glowEnabled) litFace.style.mask = `url(${base}-button.png) center bottom / contain no-repeat`;
+    cap.append(sprite(`${base}-button.png`), litFace);
     art.append(sprite(`${base}-backframe.png`, 'arrow-backframe'), cap,
       sprite(`${base}-frontframe.png`, 'arrow-frontframe'));
     button.append(art);
@@ -101,6 +103,10 @@
     button.append(image);
     return (lit, pressed) => {
       const name = lit ? (pressed ? 'lit-pressed' : 'lit') : (pressed ? 'pressed' : 'default');
+      if (!GRAPHICS_CONFIG.glowEnabled) {
+        const face = pressed ? "pressed" : "default";
+        image.style.mask = lit ? `url(${base}-${face}.webp) center / contain no-repeat` : "none";
+      }
       image.src = `${base}-${name}.webp`;
     };
   }

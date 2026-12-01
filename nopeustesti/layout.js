@@ -275,17 +275,23 @@ function applyLayout() {
   const hudHeight = Math.min(glassHeight, (display.width - 2 * frame.inset) / GAME_LAYOUT.hudReferenceAspect);
   screen.style.setProperty('--glass-height', glassHeight + 'px');
   screen.style.setProperty('--hud-height', hudHeight + 'px');
-  const textGlow = ledGlowAtHeight(GAME_THEME.textGlow, hudHeight);
-  const { radius, blur } = ledGlowAtHeight(GAME_THEME.iconGlow, hudHeight);
-  screen.style.setProperty('--led-radius', `${radius}px`);
-  screen.style.setProperty('--led-blur', `${blur}px`);
-  // Text shadows have no spread parameter. Sample the halo around each glyph.
-  screen.style.setProperty('--led-shadow', ledHaloOffsets(textGlow.radius).map(([x, y]) =>
-    `${x}px ${y}px ${textGlow.blur}px var(--led-sample-color)`).join(', '));
-  document.querySelector('#led-icon-glow feMorphology').setAttribute('radius', radius);
-  const blurFilter = document.querySelector('#led-icon-glow feGaussianBlur');
-  blurFilter.setAttribute('in', radius > 0 ? 'expanded' : 'SourceAlpha');
-  blurFilter.setAttribute('stdDeviation', blur / 2);
+  if (GRAPHICS_CONFIG.glowEnabled) {
+    const textGlow = ledGlowAtHeight(GAME_THEME.textGlow, hudHeight);
+    const { radius, blur } = ledGlowAtHeight(GAME_THEME.iconGlow, hudHeight);
+    screen.style.setProperty('--led-radius', `${radius}px`);
+    screen.style.setProperty('--led-blur', `${blur}px`);
+    // Text shadows have no spread parameter. Sample the halo around each glyph.
+    screen.style.setProperty('--led-shadow', ledHaloOffsets(textGlow.radius).map(([x, y]) =>
+      `${x}px ${y}px ${textGlow.blur}px var(--led-sample-color)`).join(', '));
+    document.querySelector('#led-icon-glow feMorphology').setAttribute('radius', radius);
+    const blurFilter = document.querySelector('#led-icon-glow feGaussianBlur');
+    blurFilter.setAttribute('in', radius > 0 ? 'expanded' : 'SourceAlpha');
+    blurFilter.setAttribute('stdDeviation', blur / 2);
+  } else {
+    screen.style.setProperty('--led-shadow', 'none');
+    screen.style.setProperty('--led-filter', 'none');
+    screen.style.setProperty('--led-meter-shadow', 'none');
+  }
   const glass = GAME_THEME.glass;
   for (const [name, value] of Object.entries({
     offset: glass.shadowOffset, 'shadow-radius': glass.shadowRadius
