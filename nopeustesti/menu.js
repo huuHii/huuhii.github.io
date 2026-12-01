@@ -22,20 +22,33 @@
   function fitList(id, viewport, rows, selected, update) {
     listObservers.get(id)?.disconnect();
     if (!rows.length) return;
+    const up = icon('list-scroll-arrow led-arrow led-arrow-up');
+    const down = icon('list-scroll-arrow led-arrow led-arrow-down');
+    viewport.append(up, down);
     function fit() {
       if (!viewport.clientHeight) return;
       rows.forEach(row => { row.hidden = false; });
       const bounds = rows.map(row => row.getBoundingClientRect());
-      const available = viewport.getBoundingClientRect().bottom - bounds[0].top;
+      const windowBounds = viewport.getBoundingClientRect();
+      const available = windowBounds.bottom - bounds[0].top;
       const fits = (start, end) => bounds[end].bottom - bounds[start].top <= available + 0.01;
       let top = Math.min(id === 'settings' ? settingsTop : scoresTop, selected ?? rows.length - 1);
       while (selected != null && top < selected && !fits(top, selected)) top++;
+      if (selected != null && selected > top && selected + 1 < rows.length && !fits(top, selected + 1)) top++;
       while (top > 0 && fits(top - 1, rows.length - 1)) top--;
       let end = top;
       while (end + 1 < rows.length && fits(top, end + 1)) end++;
       rows.forEach((row, i) => { row.hidden = i < top || i > end; });
-      viewport.toggleAttribute('data-can-scroll-up', top > 0);
-      viewport.toggleAttribute('data-can-scroll-down', end < rows.length - 1);
+      up.hidden = top === 0;
+      down.hidden = end === rows.length - 1;
+      function alignArrow(arrow, row) {
+        const bounds = row.getBoundingClientRect();
+        const center = bounds.top + bounds.height / 2 - windowBounds.top;
+        arrow.style.top = `${100 * center / windowBounds.height}%`;
+      }
+      if (!up.hidden) alignArrow(up, rows[top]);
+      if (!down.hidden) alignArrow(down, rows[end]);
+      viewport.toggleAttribute('data-shared-arrow-row', top === end && !up.hidden && !down.hidden);
       update(top, end < rows.length - 1);
     }
     const observer = new ResizeObserver(fit);

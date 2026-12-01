@@ -29,7 +29,7 @@ const GAME_LAYOUT = {
   bolts: { inset: 5, size: { landscape: 8, portrait: 9 } } // Percent of the shorter shell edge.
 };
 
-function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order) {
+function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order, artworkScale) {
   const { width, height } = stageRect;
   const short = Math.min(width, height);
   const keypad = order.length === 10 ? GAME_LAYOUT.keypad : null;
@@ -64,7 +64,7 @@ function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order) {
   const clearance = boltInset + boltSize + minGap;
 
   function maxScreenWidth(h) {
-    const border = 2 * fitScreenFrame.insetAt(h);
+    const border = 2 * fitScreenFrame.insetAt(h, artworkScale);
     return border + (h - border) * (screenConfig.maxAspect ?? GAME_LAYOUT.maxScreenAspect);
   }
 
@@ -244,14 +244,15 @@ function applyLayout() {
   const mode = stageRect.width > stageRect.height ? 'landscape' : 'portrait';
   root.dataset.orientation = mode;
   const shellBounds = shellRim.getBoundingClientRect();
-  if (shellBounds.width !== lastShell[0] || shellBounds.height !== lastShell[1]) {
-    rim = fitOuterBorder(shellBounds.width, shellBounds.height);
-    lastShell = [shellBounds.width, shellBounds.height];
+  const artworkScale = handheldArtworkScale();
+  if (shellBounds.width !== lastShell[0] || shellBounds.height !== lastShell[1] || artworkScale !== lastShell[2]) {
+    rim = fitOuterBorder(shellBounds.width, shellBounds.height, artworkScale);
+    lastShell = [shellBounds.width, shellBounds.height, artworkScale];
   }
   const buttons = Array.from(pad.children).filter(button => !button.hidden);
   if (!buttons.length) return;
   const layout = fitHandheld(stageRect, shellBounds, rim, mode, GAME_LAYOUT[mode],
-    pad.dataset.preset === 'arrows-v1', buttons.map(button => button.dataset.color));
+    pad.dataset.preset === 'arrows-v1', buttons.map(button => button.dataset.color), artworkScale);
   if (!layout) return;
   const { display, controls, keys, size, keyHeight, boltInset, boltSize } = layout;
   pad.style.setProperty('--arrow-gutter', `${layout.gutter}px`);
@@ -265,9 +266,9 @@ function applyLayout() {
     Object.assign(button.style, { left: x + 'px', top: y + 'px', width: size + 'px', height: keyHeight + 'px' });
   }
 
-  if (display.width === lastDisplay[0] && display.height === lastDisplay[1]) return;
-  lastDisplay = [display.width, display.height];
-  const frame = fitScreenFrame(display.width, display.height);
+  if (display.width === lastDisplay[0] && display.height === lastDisplay[1] && artworkScale === lastDisplay[2]) return;
+  lastDisplay = [display.width, display.height, artworkScale];
+  const frame = fitScreenFrame(display.width, display.height, artworkScale);
   housing.style.setProperty('--screen-inset', `${frame.inset}px`);
   housing.style.setProperty('--glass-radius', `${frame.innerRadius}px`);
   const glassHeight = display.height - 2 * frame.inset;

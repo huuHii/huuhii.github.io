@@ -1,3 +1,9 @@
+// Use a finer artwork grid on compact viewports in either orientation.
+function handheldArtworkScale() {
+  const shortSide = Math.min(window.innerWidth, window.innerHeight);
+  return Math.max(0.6, Math.min(1, shortSide / 720));
+}
+
 // Geometry is in artwork pixels. pixelSize is the preferred CSS size of one pixel.
 // Stripes run outside to inside. shade faces down/right; dither adds a second ink.
 const PIXEL_HANDHELD_CONFIG = {

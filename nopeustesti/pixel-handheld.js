@@ -28,12 +28,13 @@ function createPixelFrame(element, config) {
     }
   }
   const ctx = element.getContext('2d');
-  function pixelAt(shortSide) {
+  function pixelAt(shortSide, artworkScale) {
     const scale = Math.min(1, shortSide / 270);
-    return Math.min(Math.max(1, Math.round(config.pixelSize * scale)), shortSide / (corner * 2 + 4));
+    const preferred = Math.max(1, Math.round(config.pixelSize * scale));
+    return Math.min(preferred * artworkScale, shortSide / side);
   }
-  function fit(width, height) {
-    const pixel = pixelAt(Math.min(width, height));
+  function fit(width, height, artworkScale) {
+    const pixel = pixelAt(Math.min(width, height), artworkScale);
     const w = Math.round(width / pixel);
     const h = Math.round(height / pixel);
     element.width = w;
@@ -58,7 +59,7 @@ function createPixelFrame(element, config) {
     }
     return { inset: bands.length * pixel, innerRadius: Math.max(0, radius - bands.length) * pixel };
   }
-  fit.insetAt = shortSide => bands.length * pixelAt(shortSide);
+  fit.insetAt = (shortSide, artworkScale) => bands.length * pixelAt(shortSide, artworkScale);
   return fit;
 }
 const fitScreenFrame = createPixelFrame(document.querySelector('.screen-rim'), PIXEL_HANDHELD_CONFIG.screenFrame);

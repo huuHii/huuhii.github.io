@@ -18,6 +18,7 @@ body::before { content:""; position:absolute; inset:var(--shell-top-gap, 0px) 0 
 body::before, .startup-splash {
   background-color:var(--game-top);
   background-image:var(--background-dither, none);
+  background-size:var(--background-dither-size, auto);
   background-repeat:repeat-x;
 }
 /* Reserve the safe area for gameplay. The shell extends to the visible viewport edges. */
@@ -298,22 +299,17 @@ body::before, .startup-splash {
 }
 .menu-list-window { position:relative; min-height:0; }
 .menu-list-window [hidden] { display:none; }
-.menu-list-window[data-can-scroll-up]::before,
-.menu-list-window[data-can-scroll-down]::after {
-  content:"";
+.menu-list-window .list-scroll-arrow {
   position:absolute;
-  right:0;
-  border-inline:1.2cqh solid transparent;
-  filter:var(--led-filter);
+  z-index:1;
+  left:50%;
+  translate:-50% -50%;
+  width:.68em;
+  height:.68em;
+  pointer-events:none;
 }
-.menu-list-window[data-can-scroll-up]::before {
-  top:0;
-  border-bottom:3.125cqh solid currentColor;
-}
-.menu-list-window[data-can-scroll-down]::after {
-  bottom:0;
-  border-top:3.125cqh solid currentColor;
-}
+.menu-list-window[data-shared-arrow-row] .led-arrow-up { margin-left:-.4em; }
+.menu-list-window[data-shared-arrow-row] .led-arrow-down { margin-left:.4em; }
 .settings-menu-list .camera-list-row { position:relative; padding:0 7.5cqh; }
 .settings-menu-list .camera-row-label { display:flex; column-gap:3.75cqh; min-width:0; }
 .settings-row-name { flex:none; }

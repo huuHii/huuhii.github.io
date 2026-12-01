@@ -18,9 +18,16 @@
   const context = tile.getContext('2d');
   if (!context) return;
 
+  let previousHeight;
+  let previousScale;
   function draw() {
-    const height = document.body.clientHeight;
-    if (!height) return;
+    const bodyHeight = document.body.clientHeight;
+    // Keep individual dots at least one device pixel wide.
+    const scale = Math.max(handheldArtworkScale(), 1 / (size * window.devicePixelRatio));
+    if (!bodyHeight || (bodyHeight === previousHeight && scale === previousScale)) return;
+    previousHeight = bodyHeight;
+    previousScale = scale;
+    const height = Math.round(bodyHeight / scale);
     tile.height = height;
     context.fillStyle = topColor;
     context.fillRect(0, 0, tile.width, height);
@@ -44,15 +51,12 @@
         y = next;
       }
     }
-    document.documentElement.style.setProperty('--background-dither', `url("${tile.toDataURL()}")`);
+    const style = document.documentElement.style;
+    style.setProperty('--background-dither', `url("${tile.toDataURL()}")`);
+    style.setProperty('--background-dither-size', `${tile.width * scale}px ${bodyHeight}px`);
   }
 
   draw();
-  let previousHeight = document.body.clientHeight;
-  new ResizeObserver(() => {
-    if (document.body.clientHeight !== previousHeight) {
-      draw();
-      previousHeight = document.body.clientHeight;
-    }
-  }).observe(document.body);
+  new ResizeObserver(draw).observe(document.body);
+  window.addEventListener('resize', draw);
 })();
