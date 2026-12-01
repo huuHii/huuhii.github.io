@@ -1,4 +1,4 @@
-:root { color-scheme:dark; --bolt-inset:5vmin; --bolt-size:5vh; }
+:root { color-scheme:dark; --bolt-inset:5vmin; --bolt-size:5vh; --shell-top-gap:0px; }
 @font-face { font-family:'DS-DIGIT'; src:url('assets/ui/fonts/DS-DIGIT.woff') format('woff'); font-style:normal; font-weight:normal; font-display:swap; }
 @font-face { font-family:'Ari W9500 Display'; src:url('assets/ui/fonts/ari-w9500-display.woff') format('woff'); font-style:normal; font-weight:normal; font-display:swap; }
 @font-face { font-family:'Ari W9500 Condensed Display'; src:url('assets/ui/fonts/ari-w9500-condensed-display.woff') format('woff'); font-style:normal; font-weight:normal; font-display:swap; }
@@ -13,8 +13,13 @@ html, body { background:var(--handheld-bg); }
 @media (orientation:portrait) {
   :root { --shell-top-gap:env(safe-area-inset-top, 0px); }
 }
+@media (pointer:coarse) {
+  /* Safari samples a solid fixed element at the viewport edge for its toolbar tint. */
+  :root { --shell-top-gap:max(12px, env(safe-area-inset-top, 0px)); }
+}
+.shell-top-edge { position:fixed; inset:0 0 auto; height:var(--shell-top-gap); background:var(--handheld-bg); pointer-events:none; }
 body { min-height:100dvh; overflow:hidden; font-family:system-ui,sans-serif; }
-body::before { content:""; position:absolute; inset:var(--shell-top-gap, 0px) 0 0; pointer-events:none; }
+body::before { content:""; position:absolute; inset:var(--shell-top-gap) 0 0; pointer-events:none; }
 body::before, .startup-splash {
   background-color:var(--game-top);
   background-image:var(--background-dither, none);
@@ -24,7 +29,7 @@ body::before, .startup-splash {
 /* Reserve the safe area for gameplay. The shell extends to the visible viewport edges. */
 .game-stage { position:fixed; left:calc(var(--viewport-left, 0px) + env(safe-area-inset-left, 0px)); top:calc(var(--viewport-top, 0px) + env(safe-area-inset-top, 0px)); width:calc(var(--viewport-width, 100vw) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); height:calc(var(--viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
 .game-stage { overflow:visible; background:transparent; }
-.corner-bolts { position:fixed; left:var(--viewport-left, 0px); top:calc(var(--viewport-top, 0px) + var(--shell-top-gap, 0px)); width:var(--viewport-width, 100vw); height:calc(var(--viewport-height, 100dvh) - var(--shell-top-gap, 0px)); z-index:5; pointer-events:none; }
+.corner-bolts { position:fixed; left:var(--viewport-left, 0px); top:calc(var(--viewport-top, 0px) + var(--shell-top-gap)); width:var(--viewport-width, 100vw); height:calc(var(--viewport-height, 100dvh) - var(--shell-top-gap)); z-index:5; pointer-events:none; }
 .corner-bolt { position:absolute; width:var(--bolt-size); aspect-ratio:1; isolation:isolate; image-rendering:pixelated; }
 .corner-bolt.top { top:var(--bolt-inset); --shell-color:var(--game-top); }
 .corner-bolt.bottom { bottom:var(--bolt-inset); --shell-color:var(--game-bottom); }
@@ -379,8 +384,12 @@ body::before, .startup-splash {
 .practice-menu-value strong { font-size:20cqh; font-weight:normal; }
 .menu-announcement { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .perf-overlay { position:fixed; z-index:10; left:var(--viewport-left, 0px); top:calc(var(--viewport-top, 0px) + var(--viewport-height, 100dvh)); width:var(--viewport-width, 100vw); transform:translateY(-100%); border:0; padding:5px max(8px, env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); background:rgb(0 0 0 / .85); color:#fff; font:11px/1.4 ui-monospace, monospace; text-align:center; touch-action:manipulation; cursor:pointer; }
-.startup-splash { position:fixed; z-index:20; inset:0; display:grid; place-content:center; justify-items:center; gap:12px; color:#fff3ec; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); font-size:14px; }
-.startup-splash { border-top:var(--shell-top-gap, 0px) solid var(--handheld-bg); padding-top:calc(env(safe-area-inset-top, 0px) - var(--shell-top-gap, 0px)); background-clip:padding-box; }
+.startup-splash {
+  position:fixed; z-index:20; inset:var(--shell-top-gap) 0 0;
+  display:grid; place-content:center; justify-items:center; gap:12px; color:#fff3ec; font-size:14px;
+  padding:max(0px, env(safe-area-inset-top, 0px) - var(--shell-top-gap))
+    env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
 .startup-logo { font:bold clamp(14px,3vmin,20px)/1 ui-monospace,monospace; }
 .startup-spinner { width:22px; height:22px; border:2px solid #fff3ec55; border-top-color:#fff3ec; border-radius:50%; animation:startup-spin .8s linear infinite; }
 @keyframes startup-spin { to { transform:rotate(1turn); } }
