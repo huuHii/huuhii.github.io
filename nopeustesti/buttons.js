@@ -80,8 +80,12 @@
   function animateCap(cap, config, setLit) {
     let held = false;
     let keepPressed = false;
+    let lastLit;
     return (lit, pressed) => {
-      setLit?.(lit);
+      if (lastLit !== lit) {
+        setLit?.(lit);
+        lastLit = lit;
+      }
       if (held === pressed) return;
       held = pressed;
       if (keepPressed) return;

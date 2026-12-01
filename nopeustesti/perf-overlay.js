@@ -12,15 +12,19 @@ export function showPerfOverlay() {
   let windowStart;
   let previousFrame;
   const frameGaps = [];
-  let tapFrames = 0;
-  let tapMax = 0;
-  let lastTapMax;
-  function recordTap(event) {
-    if (!event.target.closest('.game-button')) return;
-    tapFrames = 2;
-    tapMax = 0;
+  const baselineGaps = [];
+  const inputSamples = {
+    pointerdown: { frames: 0, max: 0 },
+    pointerup: { frames: 0, max: 0 }
+  };
+  function recordInput(event) {
+    if (event.button !== 0 || !event.target.closest('.game-button')) return;
+    const sample = inputSamples[event.type];
+    sample.frames = 2;
+    sample.max = 0;
   }
-  document.addEventListener('pointerdown', recordTap, true);
+  for (const type of Object.keys(inputSamples)) document.addEventListener(type, recordInput, true);
+  const samples = Object.values(inputSamples);
   const longTasks = [];
   const taskObserver = globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')
     ? new PerformanceObserver(entries => longTasks.push(...entries.getEntries()))
@@ -31,9 +35,11 @@ export function showPerfOverlay() {
     if (previousFrame !== undefined) {
       const gap = now - previousFrame;
       frameGaps.push(gap);
-      if (tapFrames > 0) {
-        tapMax = Math.max(tapMax, gap);
-        if (--tapFrames === 0) lastTapMax = tapMax;
+      if (samples.every(sample => sample.frames === 0)) baselineGaps.push(gap);
+      for (const sample of samples) {
+        if (sample.frames === 0) continue;
+        sample.max = Math.max(sample.max, gap);
+        if (--sample.frames === 0) sample.last = sample.max;
       }
     }
     previousFrame = now;
@@ -45,7 +51,12 @@ export function showPerfOverlay() {
       const p95 = frameGaps[Math.ceil(frameGaps.length * .95) - 1];
       const peak = frameGaps[frameGaps.length - 1];
       let metrics = `${fps} FPS · frame p95/max ${p95.toFixed(1)}/${peak.toFixed(1)} ms`;
-      if (lastTapMax !== undefined) metrics += ` · last tap max ${lastTapMax.toFixed(1)} ms`;
+      baselineGaps.sort((a, b) => a - b);
+      const baseline = baselineGaps[Math.ceil(baselineGaps.length * .95) - 1];
+      if (baseline !== undefined) metrics += ` · outside taps p95 ${baseline.toFixed(1)} ms`;
+      if (samples.some(sample => sample.last !== undefined)) {
+        metrics += ` · press/release max ${samples.map(sample => sample.last?.toFixed(1) ?? '–').join('/')} ms`;
+      }
 
       if (taskObserver) {
         longTasks.push(...taskObserver.takeRecords());
@@ -62,6 +73,7 @@ export function showPerfOverlay() {
 
       overlay.textContent = metrics;
       frameGaps.length = 0;
+      baselineGaps.length = 0;
       windowStart = now;
     }
 
@@ -72,9 +84,11 @@ export function showPerfOverlay() {
     if (document.hidden) {
       cancelAnimationFrame(frame);
       taskObserver?.disconnect();
-      frameGaps.length = longTasks.length = 0;
-      tapFrames = 0;
-      lastTapMax = undefined;
+      frameGaps.length = baselineGaps.length = longTasks.length = 0;
+      for (const sample of samples) {
+        sample.frames = 0;
+        sample.last = undefined;
+      }
       previousFrame = windowStart = undefined;
       return;
     }
@@ -87,7 +101,7 @@ export function showPerfOverlay() {
   overlay.addEventListener('click', () => {
     cancelAnimationFrame(frame);
     taskObserver?.disconnect();
-    document.removeEventListener('pointerdown', recordTap, true);
+    for (const type of Object.keys(inputSamples)) document.removeEventListener(type, recordInput, true);
     document.removeEventListener('visibilitychange', updateVisibility);
     overlay.remove();
   });

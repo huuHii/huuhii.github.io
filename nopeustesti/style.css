@@ -162,6 +162,9 @@ body::before, .startup-splash {
 .arrow-art .arrow-lit, .arrow-art[data-lit="true"] .arrow-cap img:first-child { visibility:hidden; }
 .arrow-art[data-lit="true"] .arrow-lit { visibility:visible; }
 .arrow-cap.is-pressed { transform:translateY(var(--arrow-press-distance)); transition-duration:var(--arrow-press-duration); }
+@media (pointer:coarse) and (prefers-reduced-motion:no-preference) {
+  .arrow-cap, .keycap-face { will-change:transform; }
+}
 @media (prefers-reduced-motion:reduce) { .arrow-cap, .arrow-cap.is-pressed { transition:none; will-change:auto; } }
 
 /* Game metrics sit inside the display, away from its corner controls. */

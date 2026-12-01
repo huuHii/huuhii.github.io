@@ -28,6 +28,15 @@ const GAME_AUDIO = {
   const sources = new Set();
   const bytes = new Map();
   const buffers = new Map();
+  let clackGain;
+  function prepareClackGain(audioContext) {
+    if (clackGain?.context !== audioContext) {
+      clackGain = audioContext.createGain();
+      clackGain.gain.value = GAME_AUDIO.clackVolume / GAME_AUDIO.maxVolume;
+      clackGain.connect(audioContext.destination);
+    }
+    return clackGain;
+  }
   function download(file) {
     if (!bytes.has(file)) {
       bytes.set(file, fetch(`assets/${file.split('/').map(encodeURIComponent).join('/')}`).then(r => {
@@ -64,7 +73,7 @@ const GAME_AUDIO = {
     if (!Audio) return;
     context ??= new Audio();
     // Safari also uses "interrupted" after a lock, call, or app switch.
-    return context.state === 'running' ? Promise.resolve() : context.resume().catch(console.warn);
+    if (context.state !== 'running') return context.resume().catch(console.warn);
   }
   function stopAll() {
     generation++;
@@ -112,7 +121,7 @@ const GAME_AUDIO = {
       activeTone = null;
     }
     try {
-      unlock();
+      if (context?.state !== 'running') unlock();
       const audioContext = context;
       const playbackGeneration = generation;
       const volume = GAME_AUDIO[channel] / GAME_AUDIO.maxVolume;
@@ -120,14 +129,19 @@ const GAME_AUDIO = {
       const buffer = await decode(file, audioContext);
       if (!buffer || document.hidden || playbackGeneration !== generation || audioContext !== context || audioContext.state !== 'running' || (isTone && request !== toneRequest)) return;
       const source = audioContext.createBufferSource();
-      const gain = audioContext.createGain();
+      const sharedGain = channel === 'clackVolume';
+      const gain = sharedGain ? prepareClackGain(audioContext) : audioContext.createGain();
       source.buffer = buffer;
-      gain.gain.value = volume;
-      source.connect(gain).connect(audioContext.destination);
+      if (!sharedGain) {
+        gain.gain.value = volume;
+        gain.connect(audioContext.destination);
+      }
+      source.connect(gain);
       source.onended = () => {
         sources.delete(source);
         if (activeTone === source) activeTone = null;
-        source.disconnect(); gain.disconnect();
+        source.disconnect();
+        if (!sharedGain) gain.disconnect();
       };
       if (isTone) activeTone = source;
       sources.add(source);
@@ -142,6 +156,11 @@ const GAME_AUDIO = {
       try {
         const resume = unlock();
         const audioContext = context;
+        if (audioContext && GAME_AUDIO.clackVolume) {
+          prepareClackGain(audioContext);
+          decode(GAME_AUDIO.sounds.press, audioContext);
+          decode(GAME_AUDIO.sounds.release, audioContext);
+        }
         if (audioContext && GAME_AUDIO.sfxVolume) {
           for (const file of Object.values(GAME_AUDIO.effects)) decode(file, audioContext);
         }
@@ -170,6 +189,9 @@ const GAME_AUDIO = {
     getVolume: channel => GAME_AUDIO[channel],
     setVolume(channel, value) {
       applyVolume(channel, value);
+      if (channel === 'clackVolume' && clackGain && clackGain.context === context) {
+        clackGain.gain.value = GAME_AUDIO.clackVolume / GAME_AUDIO.maxVolume;
+      }
       try { localStorage.setItem(volumeKey, JSON.stringify(Object.fromEntries(channels.map(key => [key, GAME_AUDIO[key]])))); } catch {}
     }
   };
