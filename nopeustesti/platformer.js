@@ -93,7 +93,7 @@ const Platformer = (() => {
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
     context.imageSmoothingEnabled = false;
-    const size = [width, height, ratio, objectScale].join('/');
+    const size = [width, height, ratio, objectScale, GRAPHICS_CONFIG.glowEnabled].join('/');
     if (spritesLoaded && warmSize !== size) {
       PlatformerSprites.setDisplayScale(pixelHeight / height, height);
       prepareSceneTextures();
@@ -101,6 +101,7 @@ const Platformer = (() => {
     }
     invalidate();
   }
+  document.addEventListener('glow-change', resize);
   new ResizeObserver(resize).observe(canvas);
   window.addEventListener('resize', resize);
   function watchPixelRatio() {

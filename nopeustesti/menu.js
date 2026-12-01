@@ -70,7 +70,7 @@
     try { localStorage.setItem('nopeustesti.settings.' + id, String(value)); } catch {}
   }
   for (const setting of SETTINGS_MENU.rows) {
-    if (!setting.id) continue;
+    if (!setting.id || setting.id === 'glow') continue; // Glow may have a URL override.
     const saved = readPreference(setting.id);
     if (setting.type === 'choice') {
       const index = setting.options.indexOf(saved);
@@ -567,7 +567,14 @@
         const step = direction === 'right' ? 1 : -1;
         if (setting.type === 'toggle') {
           settingsSelections.set(setting, direction === 'right');
-          savePreference(setting.id, settingsSelections.get(setting));
+          const enabled = settingsSelections.get(setting);
+          savePreference(setting.id, enabled);
+          if (setting.id === 'crt') CrtEffect.configure({ enabled });
+          if (setting.id === 'curvature') CrtEffect.configure({ curvatureEnabled: enabled });
+          if (setting.id === 'glow' && GRAPHICS_CONFIG.glowEnabled !== enabled) {
+            GRAPHICS_CONFIG.glowEnabled = enabled;
+            document.dispatchEvent(new Event('glow-change'));
+          }
         } else if (setting.type === 'choice') {
           const index = settingsSelections.get(setting) ?? 0;
           const count = setting.options.length;

@@ -35,6 +35,9 @@ const SETTINGS_MENU = {
       defaultOn: false,
       description: 'Shows a beats per minute indicator during gameplay.'
     },
+    { label: 'CRT EFFECT', id: 'crt', type: 'toggle', defaultOn: CRT_SETTINGS.enabled },
+    { label: 'SCREEN CURVATURE', id: 'curvature', type: 'toggle', defaultOn: CRT_SETTINGS.curvatureEnabled },
+    { label: 'GLOW', id: 'glow', type: 'toggle', defaultOn: GRAPHICS_CONFIG.glowEnabled },
     { label: 'RESET UNLOCKS', type: 'confirm', holdMs: 900 }
   ]
 };

@@ -221,6 +221,7 @@ let layoutFrame = 0;
 let settleTimers = [];
 let lastViewport = [];
 let lastDisplay = [];
+document.addEventListener('glow-change', () => { lastDisplay = []; update(); });
 let lastShell = [];
 function update() {
   if (layoutFrame || document.hidden) return;
@@ -277,6 +278,8 @@ function applyLayout() {
   screen.style.setProperty('--hud-height', hudHeight + 'px');
   screen.toggleAttribute('data-glow', GRAPHICS_CONFIG.glowEnabled);
   if (GRAPHICS_CONFIG.glowEnabled) {
+    screen.style.removeProperty('--led-filter');
+    screen.style.removeProperty('--led-meter-shadow');
     const textGlow = ledGlowAtHeight(GAME_THEME.textGlow, hudHeight);
     const { radius, blur } = ledGlowAtHeight(GAME_THEME.iconGlow, hudHeight);
     screen.style.setProperty('--led-radius', `${radius}px`);

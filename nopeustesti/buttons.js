@@ -41,7 +41,9 @@
     const cap = document.createElement('span');
     cap.className = 'arrow-cap';
     const litFace = sprite(`${base}-button-lit.png`, 'arrow-lit');
-    if (!GRAPHICS_CONFIG.glowEnabled) litFace.style.mask = `url(${base}-button.png) center bottom / contain no-repeat`;
+    const updateMask = () => { litFace.style.mask = GRAPHICS_CONFIG.glowEnabled ? 'none' : `url(${base}-button.png) center bottom / contain no-repeat`; };
+    updateMask();
+    document.addEventListener('glow-change', updateMask);
     cap.append(sprite(`${base}-button.png`), litFace);
     art.append(sprite(`${base}-backframe.png`, 'arrow-backframe'), cap,
       sprite(`${base}-frontframe.png`, 'arrow-frontframe'));
@@ -106,7 +108,7 @@
       if (!GRAPHICS_CONFIG.glowEnabled) {
         const face = pressed ? "pressed" : "default";
         image.style.mask = lit ? `url(${base}-${face}.webp) center / contain no-repeat` : "none";
-      }
+      } else image.style.mask = "none";
       image.src = `${base}-${name}.webp`;
     };
   }
@@ -163,6 +165,12 @@
     const tint = config.frameHue === null ? '' : `sepia(1) saturate(${config.frameSaturation}) hue-rotate(${config.frameHue - 45}deg) `;
     pad.style.setProperty('--arrow-frame-filter', `${tint}brightness(${config.frameBrightness})`);
   }
+  if (!arrows) document.addEventListener('glow-change', () => {
+    for (const state of states.values()) {
+      state.renderedLit = undefined;
+      render(state);
+    }
+  });
   const digits = [...'1234567890'];
   const caps = BUTTON_CONFIG.keycaps;
   for (const [name, value] of Object.entries({
