@@ -746,10 +746,15 @@ const Platformer = (() => {
       const startedAt = performance.now();
       advanceWorld(startedAt);
       const pose = updatePlayer();
-      const { stopSeconds, minStopDistance, speedMultiplier } = settings.fallCamera;
+      const { stopSeconds, piMinStopDistance } = settings.fallCamera;
       const cameraScale = height ? width / (height * scaleAt(centerDepth)) : 0;
-      const speed = layout.beatSpacing * 1000 / run.beatMs;
-      const travel = Math.max(minStopDistance * cameraScale, speed * speedMultiplier * stopSeconds / 2);
+      const ramp = !run.pi && run.beats === 1 && run.rampBeats > 0
+        ? Math.min(1, Math.max(0, (startedAt - run.startedAt) / (run.beatMs * run.rampBeats)))
+        : 1;
+      const speed = layout.beatSpacing * 1000 / run.beatMs * ramp;
+      // Quadratic ease-out starts at twice the average speed over the stop.
+      const stopDistance = speed * stopSeconds / 2;
+      const travel = run.pi ? Math.max(piMinStopDistance * cameraScale, stopDistance) : stopDistance;
       // Keep the camera's starting position when handing off from the early-press nudge.
       groundDistance -= cameraNudge * cameraScale;
       cameraNudge = 0;

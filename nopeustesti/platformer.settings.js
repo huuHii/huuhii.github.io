@@ -3,13 +3,12 @@ const PLATFORMER_SETTINGS = {
   obstacleFadeSeconds: 0.45, // linear fade starting at failure; 0 hides immediately
   fallCamera: {
     stopSeconds: 1.05,
-    minStopDistance: 0.7, // screen widths; faster runs can coast farther
-    speedMultiplier: 1 // scale the stopping distance calculated from the run tempo
+    piMinStopDistance: 0.7 // screen widths for the step-based Pi world
   },
   // Runner progress through the world. Catch-up speed is relative to the current tempo.
   playhead: { smoothingSeconds: 0.033, maxCatchUpSpeed: 1.8 },
   earlyPressNudge: {
-    maxRight: 0.1, // fraction of display width at the runner's center lane
+    maxRight: 0, // fraction of display width at the runner's center lane; 0 keeps scrolling beat-driven
     fullAtBeatsEarly: 0.65, // time remaining before the next cue, in beats
     neutralAtBeatsEarly: 0.1,
     smoothingSeconds: 0.4
