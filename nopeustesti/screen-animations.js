@@ -73,10 +73,15 @@ const SCREEN_ANIMATIONS = {
     message.dataset.typography = variant;
     message.style.opacity = '1';
     const parts = Array.isArray(content) ? content : [content];
-    message.setAttribute('aria-label', parts.map(part => typeof part === 'string' ? part : part.label).join(''));
     copy = document.createElement('span');
     copy.className = 'scroll-loop-copy';
-    copy.append(...parts.map(part => typeof part === 'string' ? part : makeIcon(part.icon)));
+    if (content instanceof HTMLTemplateElement) {
+      copy.append(content.content.firstElementChild.cloneNode(true));
+      message.setAttribute('aria-label', copy.textContent.trim().replace(/\s+/g, ' '));
+    } else {
+      message.setAttribute('aria-label', parts.map(part => typeof part === 'string' ? part : part.label).join(''));
+      copy.append(...parts.map(part => typeof part === 'string' ? part : makeIcon(part.icon)));
+    }
     if (icon) {
       copy.classList.add('screen-main-metric');
       copy.prepend(makeIcon(icon));

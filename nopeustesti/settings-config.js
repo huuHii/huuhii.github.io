@@ -3,7 +3,6 @@ const SETTINGS_MENU = {
   topPadding: 'var(--led-padding-top)',
   titleGap: '7.5cqh',
   titleFontSize: '10cqh',
-  visibleRows: 4,
   itemGap: '3.75cqh',
   itemFontSize: '7.5cqh',
   descriptionDelayMs: 0, // pause before each description scroll
@@ -15,8 +14,17 @@ const SETTINGS_MENU = {
       label: 'GAME MODE',
       id: 'gameMode',
       type: 'choice',
-      options: ['CLASSIC', '3 LIVES', '2 LIVES', 'SIMON SAYS', 'REACTION TIME']
+      options: ['CLASSIC', 'PI CODE']
     },
+    {
+      label: 'HINTS',
+      id: 'piHints',
+      mode: 'PI CODE',
+      type: 'toggle',
+      defaultOn: true,
+      description: 'Shows the next obstacle as a hint before you enter the digit.'
+    },
+    { label: 'LIVES', id: 'lives', type: 'choice', options: ['1', '2', '3'] },
     { label: 'BEEP VOLUME', channel: 'beepVolume', preview: true },
     { label: 'CLICK VOLUME', channel: 'clackVolume' },
     { label: 'SFX VOLUME', channel: 'sfxVolume', previewEffect: 'coin' },

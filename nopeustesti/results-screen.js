@@ -1,4 +1,5 @@
 /* Font sizes and gaps are relative to the LED glass height. */
+// Speedtest results UI settings
 const RESULTS_SCREEN = {
   failureDelaySeconds: 0.35,
   // Use 'upper' for all caps or 'sentence' to capitalize only the first letter.
@@ -15,6 +16,17 @@ const RESULTS_SCREEN = {
   }
 };
 
+// Pi Code results UI settings
+const PI_RESULTS_SCREEN = {
+  failureDelaySeconds: 0.35,
+  title: { text: 'PI CODE RESULTS', casing: 'upper', fontSize: '8.25cqh', gapAboveScore: '2cqh' },
+  score: { fontSize: '25cqh', verticalOffset: '5cqh' },
+  decimal: { label: 'Decimal', revealSeconds: 0.2, fontSize: '6.75cqh', gapBelowScore: '2cqh' },
+  details: { timeLabel: 'Time', fontSize: '6.225cqh', continueGap: '5cqh' },
+  continue: { fontSize: '6.225cqh', iconGap: '1.625cqh', entryDelaySeconds: 0.15, entrySeconds: 0.3 }
+};
+
+// Shared results screen
 const ResultsScreen = (() => {
   const section = document.querySelector('.run-results');
   const titleText = section.querySelector('#run-results-title');
@@ -26,28 +38,31 @@ const ResultsScreen = (() => {
   const milestones = [...SPEED_MILESTONES].sort((a, b) => a.taps - b.taps);
   const number = new Intl.NumberFormat();
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const { title, score, milestone, details, continue: continueControl } = RESULTS_SCREEN;
+  let isPi = false;
   let frame = null;
   let titleEntry;
   let onContinue;
-  for (const [property, value] of Object.entries({
-    'title-size': title.fontSize,
-    'title-gap': title.gapAboveScore,
-    'score-size': score.fontSize,
-    'score-offset': score.verticalOffset,
-    'milestone-size': milestone.fontSize,
-    'milestone-gap': milestone.gapBelowScore,
-    'milestone-reveal': `${milestone.revealSeconds}s`,
-    'details-size': details.fontSize,
-    'details-gap': details.itemGap,
-    'footer-gap': details.continueGap,
-    'continue-size': continueControl.fontSize,
-    'continue-gap': continueControl.iconGap,
-    'continue-delay': `${continueControl.entryDelaySeconds}s`,
-    'continue-entry': `${continueControl.entrySeconds}s`
-  })) section.style.setProperty(`--results-${property}`, value);
+  function applyLayout({ title, score, details, continue: continueControl }, subtitle) {
+    for (const [property, value] of Object.entries({
+      'title-size': title.fontSize,
+      'title-gap': title.gapAboveScore,
+      'score-size': score.fontSize,
+      'score-offset': score.verticalOffset,
+      'milestone-size': subtitle.fontSize,
+      'milestone-gap': subtitle.gapBelowScore,
+      'milestone-reveal': `${subtitle.revealSeconds}s`,
+      'details-size': details.fontSize,
+      'footer-gap': details.continueGap,
+      'continue-size': continueControl.fontSize,
+      'continue-gap': continueControl.iconGap,
+      'continue-delay': `${continueControl.entryDelaySeconds}s`,
+      'continue-entry': `${continueControl.entrySeconds}s`
+    })) section.style.setProperty(`--results-${property}`, value);
+  }
 
   function setScrollTiming() {
+    if (isPi) return;
+    const { details } = RESULTS_SCREEN;
     const width = ticker.clientWidth;
     if (!width || details.widthsPerSecond <= 0) return;
     section.style.setProperty('--results-scroll-start', `${width}px`);
@@ -96,22 +111,35 @@ const ResultsScreen = (() => {
   continueButton.addEventListener('click', () => onContinue?.());
 
   return {
-    show({ score, speed, timeMs }, confirm) {
+    show({ score, speed, timeMs, decimal }, confirm) {
       cancelAnimations();
       onContinue = confirm;
+      isPi = decimal !== undefined;
+      const settings = isPi ? PI_RESULTS_SCREEN : RESULTS_SCREEN;
+      const { title } = settings;
+      applyLayout(settings, isPi ? PI_RESULTS_SCREEN.decimal : RESULTS_SCREEN.milestone);
+      section.toggleAttribute('data-pi', isPi);
       scoreText.hidden = true;
       milestoneText.hidden = true;
       titleText.textContent = applyCase(title.text, title.casing);
-      const reached = milestones.findLast(milestone => milestone.taps <= score);
-      const next = milestones.find(milestone => milestone.taps > score);
-      milestoneText.textContent = applyCase(reached?.animal ?? milestones[0]?.animal ?? '', milestone.casing);
+      let detailItems;
+      if (isPi) {
+        milestoneText.textContent = `${settings.decimal.label}: ${decimal}`;
+        detailItems = [`${settings.details.timeLabel}: ${formatRunTime(timeMs)}`];
+      } else {
+        const reached = milestones.findLast(milestone => milestone.taps <= score);
+        const next = milestones.find(milestone => milestone.taps > score);
+        milestoneText.textContent = applyCase(reached?.animal ?? milestones[0]?.animal ?? '', settings.milestone.casing);
+        detailItems = [
+          `Total time: ${formatRunTime(timeMs)}`,
+          `Speed reached: ${speed} taps/min`,
+          next ? `Taps away from next milestone: ${next.taps - score} (${next.animal})` : 'All animal milestones reached'
+        ];
+        section.style.setProperty('--results-details-gap', settings.details.itemGap);
+      }
       const copy = document.createElement('div');
       copy.className = 'run-results-copy';
-      for (const detail of [
-        `Total time: ${formatRunTime(timeMs)}`,
-        `Speed reached: ${speed} taps/min`,
-        next ? `Taps away from next milestone: ${next.taps - score} (${next.animal})` : 'All animal milestones reached'
-      ]) {
+      for (const detail of detailItems) {
         const item = document.createElement('span');
         item.textContent = detail;
         copy.append(item);
@@ -121,7 +149,11 @@ const ResultsScreen = (() => {
       track.replaceChildren(copy, duplicate);
       section.hidden = false;
       setScrollTiming();
-      if (motion.matches || title.entrySeconds <= 0) {
+      if (isPi) {
+        scoreText.textContent = number.format(score);
+        scoreText.setAttribute('aria-label', 'Score ' + score);
+        scoreText.hidden = milestoneText.hidden = false;
+      } else if (motion.matches || title.entrySeconds <= 0) {
         countUp(score);
       } else {
         const entry = titleText.animate(

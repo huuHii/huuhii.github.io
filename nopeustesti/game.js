@@ -18,6 +18,29 @@
   const plannedColors = [];
   let beatTimer = null, clockTimer = null, session = 0, nextBeat = 0;
   let recoveryTimer = null;
+  let pi = false, decimals, expected, history, slide, cursorDelay;
+  const piDisplay = document.querySelector('.pi-display');
+  const piHistory = piDisplay.querySelector('.pi-history');
+  const piScore = piDisplay.querySelector('.pi-score');
+  function showPi(advance = false) {
+    piDisplay.hidden = false;
+    piDisplay.toggleAttribute('data-first', score === 0);
+    piHistory.textContent = history;
+    piScore.textContent = 'SCORE ' + score;
+    slide?.cancel();
+    cursorDelay?.cancel();
+    if (advance && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      cursorDelay = piDisplay.querySelector('.pi-cursor').animate([{ visibility: 'hidden' },
+        { visibility: 'hidden' }], PI_RULES.slideMs);
+      slide = piHistory.animate([{ transform: 'translateX(1ch)' }, { transform: 'translateX(0)' }],
+        { duration: PI_RULES.slideMs, easing: 'ease-out' });
+    }
+  }
+  function startPiWorld() {
+    Platformer.startPi(GameMenu.piHints);
+    Platformer.previewPi(expected, score);
+    showPi();
+  }
   let lifeMode, lives = 0, resumeAt = 0;
   let runStartedAt = 0, taps = 0, cueAudio = false;
   let practiceTempo;
@@ -41,7 +64,7 @@
     barItems.clear();
     runBar.replaceChildren();
     for (const item of topBar.items) {
-      if (item.id === 'bpm' && !GameMenu.bpmIndicator) continue;
+      if (item.id === 'bpm' && (pi || !GameMenu.bpmIndicator)) continue;
       const node = element('game-metric');
       const text = element('');
       if (item.fontSize) node.style.fontSize = item.fontSize;
@@ -71,10 +94,10 @@
   function renderLives(result = false) {
     const item = barItems.get('lives');
     if (!item?.hearts) return;
-    const count = result ? GAME_RULES.livesByMode[lifeMode] : lives;
-    item.text.textContent = result ? lifeMode : item.label;
+    const count = result ? GameMenu.lives : lives;
+    item.text.textContent = result ? GameMenu.lives + ' LIVES' : item.label;
     item.hearts.replaceChildren(...Array.from({ length: count }, () => icon('led-heart')));
-    item.hearts.setAttribute('aria-label', result ? `${lifeMode} mode` : `${count} remaining`);
+    item.hearts.setAttribute('aria-label', result ? `${count} lives` : `${count} remaining`);
   }
   function renderBarItem(id, value) {
     const item = barItems.get(id);
@@ -128,6 +151,9 @@
   }
   function leave() {
     session++;
+    pi = false;
+    piDisplay.hidden = true;
+    delete document.documentElement.dataset.piScreen;
     clearTimeout(beatTimer);
     clearTimeout(clockTimer);
     GameLights.cancel();
@@ -151,7 +177,7 @@
     const failedAt = performance.now();
     clearTimeout(beatTimer);
     GameAudio.stopTone();
-    if (cueAudio) GameAudio.gameOver();
+    if (!pi && cueAudio) GameAudio.gameOver();
     ScreenText.clear();
     if (lifeMode) {
       lives--;
@@ -159,10 +185,10 @@
       if (lives > 0) {
         phase = 'recovering';
         queue.length = plannedColors.length = 0;
-        beats--; // Replace the interrupted cue at its original tempo.
+        if (!pi) beats--; // Replace the interrupted cue at its original tempo.
         const delay = Math.max(0, GAME_RULES.lifeRecoverySeconds * 1000);
         Platformer.trip(delay);
-        GameLights.gameOver(() => {});
+        if (!pi) GameLights.gameOver(() => {});
         resumeAt = failedAt + delay;
         scheduleResume();
         return;
@@ -174,9 +200,8 @@
     const tripMs = Platformer.trip();
     if (!practice) {
       renderTime(timeMs);
-      GameRecords.saveRun({ score, taps, timeMs });
+      if (!pi) GameRecords.saveRun({ score, taps, timeMs });
     }
-    const revealMs = RESULTS_SCREEN.failureDelaySeconds * 1000;
     if (practice) {
       GameLights.gameOver(() => {
         beatTimer = setTimeout(() => {
@@ -189,12 +214,18 @@
         }, Math.max(0, failedAt + tripMs - performance.now()));
       });
     } else {
-      GameLights.gameOver(() => {});
+      const resultsSettings = pi ? PI_RESULTS_SCREEN : RESULTS_SCREEN;
+      const revealMs = resultsSettings.failureDelaySeconds * 1000;
+      if (!pi) GameLights.gameOver(() => {});
       beatTimer = setTimeout(() => {
         GameButtons.setMenuFeedback(true);
         phase = 'result';
         if (lifeMode) renderLives(true);
-        GameMenu.showRunResults({ score, speed: Math.round(bpm), timeMs }, continueToLobby);
+        piDisplay.hidden = true;
+        delete document.documentElement.dataset.piScreen;
+        const result = pi ? { score, decimal: '#' + (score + 1) + ' = ' + expected, timeMs }
+          : { score, speed: Math.round(bpm), timeMs };
+        GameMenu.showRunResults(result, continueToLobby);
       }, revealMs);
       recoveryTimer = setTimeout(recoverRunner, Math.max(tripMs, revealMs));
     }
@@ -206,6 +237,7 @@
       if (phase !== 'recovering' || document.hidden) return;
       GameLights.cancel();
       phase = 'playing';
+      if (pi) { startPiWorld(); return; }
       nextBeat = performance.now();
       ScreenText.show(String(score), 'static', { variant: 'score' });
       beat(true);
@@ -263,11 +295,13 @@
   function start(isPractice, selectedScore = 0) {
     if (window.GameSession.blocksMenu || GameMenu.blocksInput ||
       GameMenu.current !== (isPractice ? 'practice' : 'home')) return;
+    const piSelected = !isPractice && GameMenu.gameMode === 'PI CODE';
     leave();
+    pi = piSelected;
     GameMenu.prepareForGame(isPractice);
     practice = isPractice;
-    lifeMode = !practice && GAME_RULES.livesByMode[GameMenu.gameMode] ? GameMenu.gameMode : null;
-    lives = GAME_RULES.livesByMode[lifeMode] ?? 0;
+    lives = practice ? 1 : GameMenu.lives;
+    lifeMode = lives > 1;
     startingScore = isPractice ? selectedScore : 0;
     score = startingScore;
     beats = 0;
@@ -283,6 +317,18 @@
     banner.hidden = !practice;
     GameButtons.setMenuFeedback(false);
     renderFooter();
+    if (pi) {
+      document.documentElement.dataset.piScreen = 'playing';
+      decimals = piDecimals();
+      expected = decimals.next().value;
+      history = '3.';
+      phase = 'playing';
+      runStartedAt = performance.now();
+      GameAudio.prepareRun();
+      startPiWorld();
+      tickClock();
+      return;
+    }
     const token = session;
     const { holdSeconds } = GAME_COUNTDOWN;
     function showReady() {
@@ -314,11 +360,22 @@
     renderBarItem('coins', GameRecords.addCoins(event.detail.count));
   });
   document.addEventListener('game-button-press', event => {
-    if (phase === 'result' && event.detail.color === 'green') {
+    if (phase === 'result' && event.detail.color === (pi ? '6' : 'green')) {
       continueToLobby();
       return;
     }
     if (phase !== 'playing') return;
+    if (pi) {
+      const digit = event.detail.color;
+      if (digit !== expected) { fail(); return; }
+      // Only a short tail can fit on the glass. The generator keeps its full precision.
+      history = (history + digit).slice(-40);
+      Platformer.stepPi(digit, ++score);
+      expected = decimals.next().value;
+      Platformer.previewPi(expected, score);
+      showPi(true);
+      return;
+    }
     taps++;
     if (!queue.length) return;
     if (event.detail.color !== queue[0]) { fail(); return; }
@@ -331,7 +388,7 @@
   document.addEventListener('visibilitychange', () => {
     if (phase === 'recovering') { scheduleResume(); return; }
     if (!document.hidden) return;
-    if (phase === 'playing') fail();
+    if (phase === 'playing' && !pi) fail();
     if (phase === 'ready') {
       leave();
       GameMenu.restoreAfterReady();

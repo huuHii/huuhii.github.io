@@ -76,10 +76,16 @@ const Platformer = (() => {
     const bounds = canvas.getBoundingClientRect();
     ({ width, height } = bounds);
     if (!width || !height || !context) return;
-    const portrait = document.documentElement.dataset.orientation === 'portrait' ? layout.portrait : null;
+    const portrait = run?.pi || document.documentElement.dataset.orientation === 'portrait' ? layout.portrait : null;
     objectScale = portrait?.objectScale ?? 1;
     travelScale = Math.max(0.05, portrait?.travelScale ?? 1);
     perspectiveSpread = portrait?.perspectiveSpread ?? layout.perspectiveSpread;
+    if (run?.pi) {
+      // A half step places the waiting obstacle on the right. One full step
+      // farther along the same track starts the following obstacle offscreen.
+      travelScale *= (0.85 - layout.player.x) * width /
+        (0.5 * layout.beatSpacing * height * scaleAt(centerDepth));
+    }
     const ratio = Math.min(GRAPHICS_CONFIG.canvasPixelRatioCap, window.devicePixelRatio || 1);
     const pixelWidth = Math.max(1, Math.round(width * ratio));
     const pixelHeight = Math.max(1, Math.round(height * ratio));
@@ -135,6 +141,12 @@ const Platformer = (() => {
     } else if (fall) {
       const t = fall.stopMs > 0 ? Math.min(1, (now - fall.startedAt) / fall.stopMs) : 1;
       groundDistance = fall.startDistance + fall.travel * (1 - (1 - t) ** 2);
+    } else if (run?.pi) {
+      const travel = elapsed * 1000 / run.beatMs;
+      const remaining = run.target - run.position;
+      const step = Math.min(remaining, travel * Math.max(1, remaining));
+      run.position += run.piHints ? step : Math.max(travel, step);
+      groundDistance = runnerDistance();
     } else if (run) {
       const { smoothingSeconds, maxCatchUpSpeed } = settings.playhead;
       const blend = smoothingSeconds > 0 ? -Math.expm1(-elapsed / smoothingSeconds) : 1;
@@ -518,7 +530,7 @@ const Platformer = (() => {
   }
   function poseAt(position, distance) {
     const { rest, playerPose } = PlayerAnimations;
-    if (!action) return rest;
+    if (!action || (run.piHints && run.position === run.target && position === run.target)) return rest;
     const { approach, clear } = obstacleRange(action, distance);
     action.cleared ||= clear;
     const pose = playerPose(action, position, distance, approach, action.cleared && position >= action.holdUntil);
@@ -544,7 +556,9 @@ const Platformer = (() => {
   function endRun() {
     if (!run) return;
     advanceWorld(performance.now());
+    const wasPi = run.pi;
     run = fall = null;
+    if (wasPi) resize();
     cameraNudge = 0;
     action = null;
     actions.length = 0;
@@ -598,7 +612,7 @@ const Platformer = (() => {
           }
           drawCoins(now, gameDistance, pose.fromBottom, true);
           const scroll = (runner - gameDistance) * height * scaleAt(centerDepth);
-          const stride = PlayerAnimations.runOffset(runner - beatOrigin) * height * pose.stride;
+          const stride = PlayerAnimations.runOffset(run.pi ? groundDistance : runner - beatOrigin) * height * pose.stride;
           context.globalAlpha = 1;
           if (pose.visible !== false) drawPlayer(pose, menuPlayer, pose.x * width + scroll + stride);
           context.globalAlpha = obstacleOpacity;
@@ -677,13 +691,41 @@ const Platformer = (() => {
         confirmedCue: firstBeat - 1, earlyPress: 0 };
       invalidate();
     },
+    startPi(hints) {
+      const now = performance.now();
+      this.startRun(now, now + PI_RULES.stepMs, 1);
+      run.pi = true;
+      run.piHints = hints;
+      run.target = run.position;
+      if (run.piHints) {
+        run.position--;
+        beatOrigin += layout.beatSpacing;
+      }
+      resize();
+    },
+    previewPi(digit, score) {
+      if (run.piHints) this.planBeat(run.target - 1, PI_RULES.actions[digit], score + 1, score);
+    },
+    stepPi(digit, score) {
+      const color = PI_RULES.actions[digit];
+      if (!run.piHints) {
+        advanceWorld(performance.now());
+        // Give every confirmed obstacle a beat to enter from beyond the right edge.
+        run.target = Math.max(run.target, run.position + 1);
+      }
+      const cue = run.target - 1;
+      if (!run.piHints) this.planBeat(cue, color, score, score - 1);
+      this.act(color, cue);
+      run.target++;
+    },
     planBeat(beat, color, score, speedPosition) {
       if (!run) return;
       const at = actionBeat(beat);
       const group = planCoins.next(at, color, score, speedPosition);
       if (group) coinGroups.set(at, group);
       const { everyBeats, cues } = obstacleSettings;
-      if (group?.replace || !everyBeats || (beat - 1) % everyBeats) return;
+      const cueIndex = run.pi ? score - 1 : beat;
+      if ((!run.pi && group?.replace) || !everyBeats || (cueIndex - 1) % everyBeats) return;
       const cue = cues[color];
       if (!cue) return;
       obstacles.push({ beat: at, depth: layout.lanes[cue.lane], type: obstacleTypes[cue.type] });

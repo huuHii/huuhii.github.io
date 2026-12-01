@@ -8,17 +8,64 @@
   const practiceSpeeds = PRACTICE_MENU.startingSpeeds;
   const standbyIdleSeconds = 5;
   const characterKey = 'nopeustesti.runner';
-  const directions = { red: 'left', yellow: 'down', blue: 'up', green: 'right' };
+  const directions = { 1: 'up', 2: 'up', 3: 'up', 4: 'left', 6: 'right',
+    7: 'down', 8: 'down', 9: 'down', red: 'left', yellow: 'down', blue: 'up', green: 'right' };
   const panels = new Map();
   let view = 'home';
   let lockedUntil = 0;
   let settingsIndex = 0;
   let settingsTop = 0;
+  let scoresTop = 0;
+  let scoresCanScrollDown = false;
+  const listObservers = new Map();
+
+  function fitList(id, viewport, rows, selected, update) {
+    listObservers.get(id)?.disconnect();
+    if (!rows.length) return;
+    function fit() {
+      if (!viewport.clientHeight) return;
+      rows.forEach(row => { row.hidden = false; });
+      const bounds = rows.map(row => row.getBoundingClientRect());
+      const available = viewport.getBoundingClientRect().bottom - bounds[0].top;
+      const fits = (start, end) => bounds[end].bottom - bounds[start].top <= available + 0.01;
+      let top = Math.min(id === 'settings' ? settingsTop : scoresTop, selected ?? rows.length - 1);
+      while (selected != null && top < selected && !fits(top, selected)) top++;
+      while (top > 0 && fits(top - 1, rows.length - 1)) top--;
+      let end = top;
+      while (end + 1 < rows.length && fits(top, end + 1)) end++;
+      rows.forEach((row, i) => { row.hidden = i < top || i > end; });
+      viewport.toggleAttribute('data-can-scroll-up', top > 0);
+      viewport.toggleAttribute('data-can-scroll-down', end < rows.length - 1);
+      update(top, end < rows.length - 1);
+    }
+    const observer = new ResizeObserver(fit);
+    observer.observe(viewport);
+    observer.observe(rows[0].closest('table, ul'));
+    listObservers.set(id, observer);
+    fit();
+  }
   let settingsIndicatorTimer;
   let settingsDescriptionTimer;
   let settingsConfirmed = false;
   const settingsSelections = new Map();
-  let practiceIndex = Math.max(0, practiceSpeeds.indexOf(PRACTICE_MENU.initialSpeed));
+  function readPreference(id) {
+    try { return localStorage.getItem('nopeustesti.settings.' + id); } catch { return null; }
+  }
+  function savePreference(id, value) {
+    try { localStorage.setItem('nopeustesti.settings.' + id, String(value)); } catch {}
+  }
+  for (const setting of SETTINGS_MENU.rows) {
+    if (!setting.id) continue;
+    const saved = readPreference(setting.id);
+    if (setting.type === 'choice') {
+      const index = setting.options.indexOf(saved);
+      if (index >= 0) settingsSelections.set(setting, index);
+    } else if (setting.type === 'toggle' && (saved === 'true' || saved === 'false')) {
+      settingsSelections.set(setting, saved === 'true');
+    }
+  }
+  const savedPracticeIndex = practiceSpeeds.map(String).indexOf(readPreference('practiceSpeed'));
+  let practiceIndex = savedPracticeIndex >= 0 ? savedPracticeIndex : Math.max(0, practiceSpeeds.indexOf(PRACTICE_MENU.initialSpeed));
   let activeHold;
   let startingUp = true;
   const menuHolds = {
@@ -140,13 +187,17 @@
     }, SETTINGS_MENU.descriptionDelayMs);
   }
 
+  function visibleSettings() {
+    return SETTINGS_MENU.rows.filter(row => !row.mode || row.mode === GameMenu.gameMode);
+  }
+
   function drawSettings() {
-    const { rows, visibleRows } = SETTINGS_MENU;
+    const rows = visibleSettings();
+    const viewport = element('div', 'menu-list-window');
     const list = element('ul', 'settings-menu-list');
-    list.toggleAttribute('data-can-scroll-up', settingsTop > 0);
-    list.toggleAttribute('data-can-scroll-down', settingsTop + visibleRows < rows.length);
-    rows.slice(settingsTop, settingsTop + visibleRows).forEach((setting, offset) => {
-      const selected = settingsIndex === settingsTop + offset;
+    viewport.append(list);
+    rows.forEach((setting, index) => {
+      const selected = settingsIndex === index;
       const row = element('li', 'camera-list-row');
       if (selected) row.setAttribute('aria-current', 'true');
       const label = element('span', 'camera-row-label');
@@ -199,7 +250,8 @@
       adjust.prepend(arrow('left'));
       hints.unshift(adjust);
     }
-    drawPanel('settings', SETTINGS_MENU, list, hints, counter(settingsIndex, rows.length));
+    drawPanel('settings', SETTINGS_MENU, viewport, hints, counter(settingsIndex, rows.length));
+    fitList('settings', viewport, [...list.children], settingsIndex, top => { settingsTop = top; });
     if (view === 'settings') scheduleSettingsDescription();
   }
 
@@ -228,7 +280,7 @@
 
   function drawHighscores() {
     const entries = GameRecords.entries;
-    const content = element('div', 'records-content');
+    const content = element('div', 'records-content menu-list-window');
     if (!entries.length) {
       content.append(element('p', 'records-empty', 'NO RUNS ON RECORD'));
     } else {
@@ -255,6 +307,13 @@
     drawPanel('highscores', HIGHSCORES_MENU, content, [
       hint('down', 'RETURN'), hint('up', 'STATS')
     ]);
+    const labels = panels.get('highscores').querySelectorAll('.camera-hint-label');
+    fitList('highscores', content, [...content.querySelectorAll('tbody tr')], null, (top, more) => {
+      scoresTop = top;
+      scoresCanScrollDown = more;
+      labels[0].textContent = more ? 'SCROLL' : 'RETURN';
+      labels[1].textContent = top ? 'SCROLL' : 'STATS';
+    });
   }
 
   function duration(ms) {
@@ -323,7 +382,21 @@
     }
   }
 
+  const landscape = matchMedia('(orientation: landscape)');
+  landscape.addEventListener('change', () => {
+    if (document.documentElement.dataset.piScreen === 'home') playHomeSequence();
+  });
   function playHomeSequence({ welcome = false } = {}) {
+    if (GameMenu.gameMode === 'PI CODE') {
+      if (welcome) drawHomeOptions();
+      document.documentElement.dataset.piScreen = 'home';
+      const steps = [{ ...LOBBY_UI.modeTitle, text: 'PI CODE', variant: 'lobby-mode-title' },
+        { ...LOBBY_UI.pressToStart, variant: 'lobby-press-play' }];
+      if (landscape.matches) steps.push({ ...LOBBY_UI.holdToPractice,
+        text: document.querySelector('#pi-rotate-guide'), variant: 'lobby-press-play' });
+      ScreenText.playSequence(steps);
+      return;
+    }
     const steps = [
       { ...LOBBY_UI.modeTitle, variant: 'lobby-mode-title' },
       { ...LOBBY_UI.pressToStart, variant: 'lobby-press-play' },
@@ -361,6 +434,7 @@
     } else if (view === 'practice') {
       Platformer.setPracticeTempo(0);
     }
+    delete document.documentElement.dataset.piScreen;
     draw[target]();
     selectPanel(outgoing, target);
     MenuCamera.move(target, () => {
@@ -379,6 +453,7 @@
     });
   }
   function startPractice() {
+    savePreference('practiceSpeed', practiceSpeeds[practiceIndex]);
     document.dispatchEvent(new CustomEvent('practice-start-request', { detail: { startingSpeed: practiceSpeeds[practiceIndex] } }));
   }
 
@@ -440,19 +515,23 @@
       return;
     }
     GameLights.standby(standbyIdleSeconds);
+    if (view === 'home' && direction === 'right' && GameMenu.gameMode === 'PI CODE') {
+      // Finish dispatching the menu press before accepting the first decimal.
+      queueMicrotask(menuHolds.home.right.tap);
+      return;
+    }
     const holdAction = menuHolds[view]?.[direction];
     if (holdAction) return beginHold(direction, holdAction);
     if (view === 'home') {
       go({ left: 'characters', down: 'settings', up: 'highscores' }[direction]);
     } else if (view === 'settings') {
-      const { rows, visibleRows } = SETTINGS_MENU;
+      const rows = visibleSettings();
       if (direction === 'up' && settingsIndex === 0) return go('home');
       lightSettingsIndicators();
       if (direction === 'up' || direction === 'down') {
         const nextIndex = Math.min(rows.length - 1, settingsIndex + (direction === 'up' ? -1 : 1));
         if (nextIndex !== settingsIndex) settingsConfirmed = false;
         settingsIndex = nextIndex;
-        settingsTop = Math.max(settingsIndex - visibleRows + 1, Math.min(settingsTop, settingsIndex));
       } else {
         const setting = rows[settingsIndex];
         if (setting.type === 'placeholder') return;
@@ -473,10 +552,15 @@
         const step = direction === 'right' ? 1 : -1;
         if (setting.type === 'toggle') {
           settingsSelections.set(setting, direction === 'right');
+          savePreference(setting.id, settingsSelections.get(setting));
         } else if (setting.type === 'choice') {
           const index = settingsSelections.get(setting) ?? 0;
           const count = setting.options.length;
           settingsSelections.set(setting, (index + step + count) % count);
+          savePreference(setting.id, settingsValue(setting));
+          if (setting.id === 'gameMode') {
+            applyModeLayout();
+          }
         } else {
           GameAudio.setVolume(setting.channel, GameAudio.getVolume(setting.channel) + step);
           if (setting.preview) GameAudio.tone(color);
@@ -499,8 +583,16 @@
         announcement.textContent = runners[runnerIndex].name;
       }
     } else if (view === 'highscores') {
-      if (direction === 'down') go('home');
-      if (direction === 'up') go('statistics');
+      if (direction === 'down' && scoresCanScrollDown) {
+        scoresTop++;
+        drawHighscores();
+      } else if (direction === 'up' && scoresTop > 0) {
+        scoresTop--;
+        drawHighscores();
+      } else if (direction === 'down') {
+        scoresTop = 0;
+        go('home');
+      } else if (direction === 'up') go('statistics');
     } else if (view === 'statistics') {
       if (direction === 'left') go('home');
       else if (direction === 'down') go('highscores');
@@ -520,6 +612,11 @@
     get current() { return view; },
     get gameMode() {
       return settingsValue(SETTINGS_MENU.rows.find(row => row.id === 'gameMode'));
+    },
+    get lives() { return Number(settingsValue(SETTINGS_MENU.rows.find(row => row.id === 'lives'))); },
+    get piHints() {
+      const setting = SETTINGS_MENU.rows.find(row => row.id === 'piHints');
+      return settingsSelections.get(setting) ?? setting.defaultOn;
     },
     get bpmIndicator() {
       const setting = SETTINGS_MENU.rows.find(row => row.id === 'bpmIndicator');
@@ -552,6 +649,7 @@
       view = 'results';
       footer.hidden = true;
       ScreenText.clear();
+      if (result.decimal !== undefined) runBar.hidden = true;
       ResultsScreen.show(result, onContinue);
     },
     returnFromResults() {
@@ -577,5 +675,11 @@
       if (practice) Platformer.setPracticeTempo(0);
     }
   };
+  function applyModeLayout() {
+    const keypad = GameMenu.gameMode === 'PI CODE';
+    document.documentElement.toggleAttribute('data-pi-mode', keypad);
+    GameButtons.setKeypad(keypad);
+  }
+  applyModeLayout();
   GameButtons.setInputGuard(blocksInput);
 })();

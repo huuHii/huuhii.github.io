@@ -16,6 +16,11 @@ const GAME_LAYOUT = {
     buttons: { size: 100, gap: 0, x: 50, y: 0, horizontalSpread: .1, verticalSpread: 0.5 },
     sidePadding: 5, topPadding: 3, bottomPadding: 5, screenButtonGap: .9
   },
+  keypad: {
+    size: 100, gapX: 9, gapY: 6, x: 50, y: 100, aspect: 42 / 43,
+    landscape: { padding: 1, centerGap: 2, screenAspect: 1.5 }, // Spacing in % of the shorter stage edge.
+    screen: { minAspect: 1, maxAspect: 2.5 } // Visible glass width / height.
+  },
   minGap: 4, // CSS pixels between controls, the housing and the corner bolts.
   minScreenAspect: 1, // Limit height on narrow screens so the HUD still fits.
   maxScreenAspect: 2.5, // Maximum width / height of the visible LED glass.
@@ -27,8 +32,11 @@ const GAME_LAYOUT = {
 function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order) {
   const { width, height } = stageRect;
   const short = Math.min(width, height);
-  const cols = mode === 'landscape' ? 4 : 2;
-  const rows = mode === 'landscape' ? 1 : 3;
+  const keypad = order.length === 10 ? GAME_LAYOUT.keypad : null;
+  const screenConfig = keypad ? keypad.screen : cfg.screen;
+  const controls = keypad || cfg.buttons;
+  const cols = keypad ? 3 : mode === 'landscape' ? 4 : 2;
+  const rows = keypad ? 4 : mode === 'landscape' ? 1 : 3;
   const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
   const percent = (base, value) => base * (clamp(value, 0, 100) / 100);
   const minGap = Math.min(GAME_LAYOUT.minGap, short / 40);
@@ -49,10 +57,53 @@ function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order) {
   const right = Math.min(width - side, sx + shellRect.width - rim.inset);
   const rimTop = Math.max(0, sy + rim.inset);
   const requiredHeight = minKey + minGap + minGridHeight;
-  const bottom = clamp(height - percent(height, cfg.bottomPadding), rimTop + requiredHeight,
-    Math.min(height, sy + shellRect.height - rim.inset));
+  const bottomPadding = keypad ? minGap : percent(height, cfg.bottomPadding);
+  const bottom = clamp(height - bottomPadding, rimTop + requiredHeight,
+    Math.min(height, sy + shellRect.height - rim.inset - (keypad ? minGap : 0)));
   const top = clamp(percent(height, cfg.topPadding), rimTop, bottom - requiredHeight);
   const clearance = boltInset + boltSize + minGap;
+
+  function maxScreenWidth(h) {
+    const border = 2 * fitScreenFrame.insetAt(h);
+    return border + (h - border) * (screenConfig.maxAspect ?? GAME_LAYOUT.maxScreenAspect);
+  }
+
+  if (keypad && mode === 'landscape') {
+    // Use one padded rectangle inside the bolts and center the complete row within it.
+    const inset = clearance + percent(short, keypad.landscape.padding);
+    const x0 = Math.max(0, sx + inset), x1 = Math.min(width, sx + shellRect.width - inset);
+    const y0 = Math.max(0, sy + inset), y1 = Math.min(height, sy + shellRect.height - inset);
+    const gap = Math.max(minGap, percent(short, keypad.landscape.centerGap));
+    const rowWidth = x1 - x0 - gap;
+    const rowHeight = y1 - y0;
+    if (rowWidth <= 0 || rowHeight <= 0) return;
+    let low = 0, high = rowHeight;
+    for (let i = 0; i < 30; i++) {
+      const size = (low + high) / 2;
+      const grid = keypadGrid(size);
+      if (grid.height <= rowHeight && grid.width + grid.height * keypad.landscape.screenAspect <= rowWidth) low = size;
+      else high = size;
+    }
+    if (!low) return;
+    const grid = keypadGrid(low);
+    const w = Math.min(rowWidth - grid.width, maxScreenWidth(grid.height));
+    const x = x0 + (rowWidth - w - grid.width) / 2;
+    const y = y0 + (rowHeight - grid.height) / 2;
+    return {
+      display: { left: x, top: y, width: w, height: grid.height },
+      controls: { left: x + w + gap, top: y, width: grid.width, height: grid.height },
+      keys: grid.keys, size: low, keyHeight: grid.keyHeight, boltInset, boltSize, gutter: 0
+    };
+  }
+
+  function keypadGrid(size) {
+    const keyHeight = size * keypad.aspect;
+    const pitchX = size + Math.max(minGap, percent(size, keypad.gapX));
+    const pitchY = keyHeight + Math.max(minGap, percent(keyHeight, keypad.gapY));
+    const keys = Object.fromEntries(order.map((digit, i) =>
+      [digit, [(digit === '0' ? 1 : i % 3) * pitchX, Math.floor(i / 3) * pitchY]]));
+    return { keys, keyHeight, width: size + 2 * pitchX, height: keyHeight + 3 * pitchY };
+  }
 
   // A rectangle can pass between the left/right bolts or between the top/bottom bolts.
   function regions(from, to) {
@@ -72,20 +123,31 @@ function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order) {
   const screenGap = clamp(percent(height, cfg.screenButtonGap), minGap, bottom - top - minGridHeight - minKey);
   const screenAreas = regions(top, bottom - minGridHeight - screenGap);
   const displays = screenAreas.map(area => {
-    const availableWidth = Math.min(Math.max(minKey, percent(width, cfg.screen.width)), area.right - area.left);
-    const h = Math.min(Math.max(minKey, percent(height, cfg.screen.height)), area.bottom - area.top, availableWidth / GAME_LAYOUT.minScreenAspect);
-    const border = 2 * fitScreenFrame.insetAt(h);
-    const w = Math.min(availableWidth, border + (h - border) * GAME_LAYOUT.maxScreenAspect);
-    return place(area, w, h, (width - w) / 2, percent(height, cfg.screen.bottom) - h);
+    if (keypad) {
+      // Reserve only the height needed for a full-width screen at its widest aspect.
+      const w = Math.min(area.right - area.left, maxScreenWidth(area.bottom - area.top));
+      let low = 0, high = area.bottom - area.top;
+      for (let i = 0; i < 30; i++) {
+        const h = (low + high) / 2;
+        if (maxScreenWidth(h) < w) low = h;
+        else high = h;
+      }
+      return place(area, w, high, (width - w) / 2, area.top);
+    }
+    const availableWidth = Math.min(Math.max(minKey, percent(width, screenConfig.width)), area.right - area.left);
+    const h = Math.min(Math.max(minKey, percent(height, screenConfig.height)), area.bottom - area.top, availableWidth / GAME_LAYOUT.minScreenAspect);
+    const w = Math.min(availableWidth, maxScreenWidth(h));
+    return place(area, w, h, (width - w) / 2, percent(height, screenConfig.bottom) - h);
   });
   // Prefer the requested size, then the closest legal position at that size.
-  const display = displays.sort((a, b) => b.width * b.height - a.width * a.height || a.distance - b.distance)[0];
+  let display = keypad ? displays.sort((a, b) => (a.top + a.height) - (b.top + b.height))[0]
+    : displays.sort((a, b) => b.width * b.height - a.width * a.height || a.distance - b.distance)[0];
   if (!display) return;
 
   const padTop = display.top + display.height + screenGap;
   const sprite = GAME_LAYOUT.arrowSprite;
   const faceWidth = sprite.width - 2 * sprite.gutter;
-  const faceAspect = arrows ? (sprite.height - 2 * sprite.gutter) / faceWidth : 1;
+  const faceAspect = keypad ? keypad.aspect : arrows ? (sprite.height - 2 * sprite.gutter) / faceWidth : 1;
   const diamond = mode === 'portrait';
   const spreadX = diamond ? Math.max(1, cfg.buttons.horizontalSpread) : 1;
   const spreadY = diamond ? Math.max(0, cfg.buttons.verticalSpread) : 1;
@@ -96,15 +158,16 @@ function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order) {
     const dy = (keyHeight + minGap) * (1 + spreadY) / 2;
     // When rows overlap vertically, leave horizontal clearance on both sides of the center column.
     const dx = Math.max(pitch * spreadX, spreadY < 1 ? 2 * (size + minGap) : 0);
-    const keys = diamond
+    const grid = keypad && keypadGrid(size);
+    const keys = keypad ? grid.keys : diamond
       ? { red: [0, dy], yellow: [dx / 2, 2 * dy], blue: [dx / 2, 0], green: [dx, dy] }
       : Object.fromEntries(order.map((color, i) => [color, [i * pitch, 0]]));
-    const w = size + (diamond ? dx : 3 * pitch);
-    const h = keyHeight + (diamond ? 2 * dy : 0);
+    const w = keypad ? grid.width : size + (diamond ? dx : 3 * pitch);
+    const h = keypad ? grid.height : keyHeight + (diamond ? 2 * dy : 0);
     const lastY = bottom - h;
     if (w > right - left || lastY < padTop) return;
-    const wantedX = left + percent(right - left - w, cfg.buttons.x);
-    const wantedY = padTop + percent(lastY - padTop, cfg.buttons.y);
+    const wantedX = left + percent(right - left - w, controls.x);
+    const wantedY = padTop + percent(lastY - padTop, controls.y);
     const upper = sy + clearance;
     const lower = sy + shellRect.height - clearance;
     const offsets = Object.values(keys);
@@ -134,7 +197,16 @@ function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order) {
     if (fitPad(mid)) low = mid;
     else high = mid;
   }
-  const padLayout = fitPad(Math.max(Math.min(minKey, low), percent(low, cfg.buttons.size)));
+  const padLayout = fitPad(Math.max(Math.min(minKey, low), percent(low, controls.size)));
+  if (keypad && padLayout) {
+    const areas = regions(top, padLayout.controls.top - screenGap);
+    display = areas.map(area => {
+      const areaWidth = area.right - area.left;
+      const h = Math.min(area.bottom - area.top, areaWidth / screenConfig.minAspect);
+      const w = Math.min(areaWidth, maxScreenWidth(h));
+      return place(area, w, h, (width - w) / 2, (area.top + area.bottom - h) / 2);
+    }).sort((a, b) => b.width * b.height - a.width * a.height)[0];
+  }
   if (padLayout) return { display, ...padLayout, boltInset, boltSize, gutter: padLayout.size * sprite.gutter / faceWidth };
 
 }
@@ -176,8 +248,8 @@ function applyLayout() {
     rim = fitOuterBorder(shellBounds.width, shellBounds.height);
     lastShell = [shellBounds.width, shellBounds.height];
   }
-  const buttons = Array.from(pad.children);
-  if (buttons.length !== 4) return;
+  const buttons = Array.from(pad.children).filter(button => !button.hidden);
+  if (!buttons.length) return;
   const layout = fitHandheld(stageRect, shellBounds, rim, mode, GAME_LAYOUT[mode],
     pad.dataset.preset === 'arrows-v1', buttons.map(button => button.dataset.color));
   if (!layout) return;

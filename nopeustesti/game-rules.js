@@ -5,7 +5,6 @@ const GAME_RULES = {
   startingBpm: 80,
   maxBpm: 600,
   maxLateBeeps: 3, // allowed backlog IN ADDITION to the current beep
-  livesByMode: { '3 LIVES': 3, '2 LIVES': 2 },
   lifeRecoverySeconds: 2, // from losing a heart to the next playable cue
   milestones: [
     { at: 0, everyBeeps: 1, bpmIncrease: 1 },

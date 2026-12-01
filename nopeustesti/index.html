@@ -39,6 +39,11 @@
               <div class="screen-ui" aria-live="polite">
                 <span class="practice-mode-label" hidden><span class="led-icon led-practice-start" aria-hidden="true"></span>PRACTICE MODE</span>
                 <span class="screen-message" data-animation="scroll-loop"></span>
+                <div class="pi-display" hidden><span class="pi-score"></span><span class="pi-line"><span class="pi-history"></span><span class="pi-cursor">_</span></span></div>
+                <template id="pi-rotate-guide">
+                  <span class="pi-rotate"><span>ROTATE <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9a9 9 0 0 1 16-3l2 3m0-6v6h-6M21 15a9 9 0 0 1-16 3l-2-3m0 6v-6h6"/></svg></span>
+                  <small>PORTRAIT RECOMMENDED FOR PI CODE</small></span>
+                </template>
                 <div class="lobby-controls" hidden>
                   <div class="lobby-row lobby-top"></div>
                   <div class="lobby-row lobby-bottom"></div>
@@ -67,6 +72,16 @@
       </div></div>
       <span class="menu-announcement" role="status"></span>
       <svg class="crt-filter" width="0" height="0" aria-hidden="true" focusable="false">
+        <filter id="keycap-face-colorize" color-interpolation-filters="sRGB">
+          <feComponentTransfer id="keycap-face-tones">
+            <feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/>
+          </feComponentTransfer>
+        </filter>
+        <filter id="keycap-base-colorize" color-interpolation-filters="sRGB">
+          <feComponentTransfer id="keycap-base-tones">
+            <feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/>
+          </feComponentTransfer>
+        </filter>
         <filter id="led-icon-glow" x="-100%" y="-100%" width="300%" height="300%" color-interpolation-filters="sRGB">
           <feMorphology in="SourceAlpha" operator="dilate" result="expanded"/>
           <feGaussianBlur result="halo"/>
@@ -106,6 +121,7 @@
   <script src="practice-config.js"></script>
   <script src="menu-camera.js"></script>
   <script src="game-rules.js"></script>
+  <script src="pi-rules.js"></script>
   <script src="milestones-config.js"></script>
   <script src="results-screen.js"></script>
   <script src="game-records.js"></script>

@@ -1,6 +1,9 @@
 const BUTTON_CONFIG = {
-  preset: 'arrows-v1',
-  presets: {
+  arrowPreset: 'arrows-v1',
+  keycaps: {
+    pressDistancePercent: 6, pressMs: 60, minPressMs: 90, releaseMs: 110
+  },
+  arrowPresets: {
     'arrows-v1': {
       // Slot order, left to right on each row.
       order: ['left', 'down', 'up', 'right'],

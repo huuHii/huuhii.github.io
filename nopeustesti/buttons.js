@@ -1,6 +1,11 @@
 /* Track holds and lights independently of the artwork used to render them. */
 (() => {
   const arrowColors = { left: 'red', down: 'yellow', up: 'blue', right: 'green' };
+  const numpadDigits = {
+    Numpad7: '1', Numpad8: '2', Numpad9: '3',
+    Numpad4: '4', Numpad5: '5', Numpad6: '6',
+    Numpad1: '7', Numpad2: '8', Numpad3: '9', Numpad0: '0'
+  };
   const shortcuts = {
     red: ['ArrowLeft', 'A', 'Z'],
     yellow: ['ArrowDown', 'S', 'X'],
@@ -10,8 +15,8 @@
   const shortcutColors = new Map(Object.entries(shortcuts).flatMap(([color, keys]) =>
     keys.map(key => [key.toLowerCase(), color])
   ));
-  const { preset, presets } = BUTTON_CONFIG;
-  const config = presets[preset];
+  const { arrowPreset: preset, arrowPresets } = BUTTON_CONFIG;
+  const config = arrowPresets[preset];
   const pad = document.querySelector('.button-pad');
   const states = new Map();
   let menuFeedback = true;
@@ -39,10 +44,40 @@
     art.append(sprite(`${base}-backframe.png`, 'arrow-backframe'), cap,
       sprite(`${base}-frontframe.png`, 'arrow-frontframe'));
     button.append(art);
+    return animateCap(cap, config, lit => { art.dataset.lit = String(lit); });
+  }
+  function mountKeycap(button, digit) {
+    const base = 'assets/keycaps/keycap-1';
+    const mask = document.createElement('span');
+    mask.className = 'keycap-mask';
+    const cap = document.createElement('span');
+    cap.className = 'keycap-face';
+    const label = document.createElement('span');
+    label.className = 'keycap-label';
+    const number = document.createElement('span');
+    number.className = 'keycap-number';
+    number.textContent = digit;
+    label.append(number);
+    if (digit !== '5' && digit !== '0') {
+      const arrow = document.createElement('span');
+      arrow.className = 'keycap-direction';
+      arrow.setAttribute('aria-hidden', 'true');
+      const angle = digit === '4' ? -90 : digit === '6' ? 90 : Number(digit) >= 7 ? 180 : 0;
+      arrow.style.setProperty('--direction', angle + 'deg');
+      label.append(arrow);
+    }
+    cap.append(sprite(base + '.png', 'keycap-art'), label);
+    mask.append(cap);
+    const highlight = document.createElement('span');
+    highlight.className = 'keycap-highlight';
+    button.append(sprite(base + '-slot.png', 'keycap-base'), mask, highlight);
+    return animateCap(cap, BUTTON_CONFIG.keycaps);
+  }
+  function animateCap(cap, config, setLit) {
     let held = false;
     let keepPressed = false;
     return (lit, pressed) => {
-      art.dataset.lit = String(lit);
+      setLit?.(lit);
       if (held === pressed) return;
       held = pressed;
       if (keepPressed) return;
@@ -76,7 +111,7 @@
     state.button.setAttribute('aria-pressed', String(pressed));
   }
   function press(state, id) {
-    if (window.GameSession?.phase === 'recovering' || state.holds.has(id)) return;
+    if (state.button.hidden || window.GameSession?.phase === 'recovering' || state.holds.has(id)) return;
     const wasHeld = state.holds.size > 0;
     state.holds.add(id);
     if (!wasHeld) {
@@ -119,16 +154,23 @@
     const tint = config.frameHue === null ? '' : `sepia(1) saturate(${config.frameSaturation}) hue-rotate(${config.frameHue - 45}deg) `;
     pad.style.setProperty('--arrow-frame-filter', `${tint}brightness(${config.frameBrightness})`);
   }
-  for (const slot of config.order) {
-    const color = arrows ? arrowColors[slot] : slot;
+  const digits = [...'1234567890'];
+  const caps = BUTTON_CONFIG.keycaps;
+  for (const [name, value] of Object.entries({
+    distance: caps.pressDistancePercent + '%', press: caps.pressMs + 'ms', release: caps.releaseMs + 'ms'
+  })) pad.style.setProperty('--keycap-' + name, value);
+  for (const slot of [...config.order, ...digits]) {
+    const digit = digits.includes(slot);
+    const color = digit ? slot : arrows ? arrowColors[slot] : slot;
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'game-button';
+    button.className = digit ? 'game-button keycap' : 'game-button';
+    button.hidden = digit;
     button.dataset.color = color;
     const label = arrows ? slot : color;
     button.setAttribute('aria-label', label[0].toUpperCase() + label.slice(1));
-    button.setAttribute('aria-keyshortcuts', shortcuts[color].join(' '));
-    const renderArt = arrows ? mountArrows(button, slot) : mountLegacy(button, color);
+    button.setAttribute('aria-keyshortcuts', digit ? slot : shortcuts[color].join(' '));
+    const renderArt = digit ? mountKeycap(button, slot) : arrows ? mountArrows(button, slot) : mountLegacy(button, color);
     const state = { color, button, renderArt, lit: false, accepted: false, holds: new Set() };
     states.set(color, state);
     render(state);
@@ -166,7 +208,7 @@
   }
   document.addEventListener('keydown', event => {
     const key = event.key.toLowerCase();
-    const state = states.get(shortcutColors.get(key));
+    const state = states.get(pad.hasAttribute('data-keypad') ? (numpadDigits[event.code] ?? key) : shortcutColors.get(key));
     if (!state || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.target?.isContentEditable || event.target?.closest?.('input, textarea, select')) return;
     event.preventDefault();
@@ -179,7 +221,13 @@
   window.addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
   window.GameButtons = {
-    get colorsInOrder() { return [...states.keys()]; },
+    get colorsInOrder() { return [...states.keys()].filter(key => !digits.includes(key)); },
+    setKeypad(enabled) {
+      releaseAll();
+      pad.toggleAttribute('data-keypad', enabled);
+      for (const state of states.values()) state.button.hidden = digits.includes(state.color) !== enabled;
+      update();
+    },
     setLit(color, lit) { const state = states.get(color); if (state) { state.lit = lit; render(state); } },
     setMenuFeedback(enabled) { menuFeedback = enabled; states.forEach(render); },
     setInputGuard(guard) { inputGuard = guard; },

@@ -1,6 +1,16 @@
 /* Handheld shell and LED display palette. */
 const GAME_THEME = {
   handheldBg: '#380007',
+  keycaps: {
+    // Colorize hue in degrees (null keeps original colors), saturation 0–1, brightness multiplier.
+    face: { hue: 2, saturation: .6, brightness: .7 },
+    base: { hue: 0, saturation: .5, brightness: 1 },
+    highlightColor: '#ffffff38',
+    fontColor: '#f3d1d1',
+    fontShadow: '0 .055em .02em #0000002f', // Horizontal offset, vertical offset, blur, color.
+    // Size and distance below the number's line box are percentages of key width.
+    arrow: { size: 17, distance: 13, color: '#ffdbc763' }
+  },
   background: { topColor: '#ec523e', bottomColor: '#b60f2b' },
   bolts: {
     faceBrightness: .85, // Metal face only. 1 is original, 0.8 darker, 1.2 brighter.
@@ -18,6 +28,30 @@ const GAME_THEME = {
   iconGlow: { color: '#ff6a56', radius: .5, blur: 5, opacity: .7 }
 };
 const themeRoot = document.documentElement;
+const keycapTheme = GAME_THEME.keycaps;
+function applyKeycapColor(layer) {
+  const { hue, saturation, brightness } = keycapTheme[layer];
+  const property = `--keycap-${layer}-filter`;
+  if (hue == null) {
+    themeRoot.style.setProperty(property, `saturate(${saturation}) brightness(${brightness})`);
+    return;
+  }
+  const transfer = document.getElementById(`keycap-${layer}-tones`);
+  // Map grayscale through black, the selected HSL midtone, and white.
+  const angle = ((hue % 360) + 360) % 360;
+  for (const [index, offset] of [0, 8, 4].entries()) {
+    const k = (offset + angle / 30) % 12;
+    const midtone = .5 - .5 * Math.min(1, Math.max(0, saturation)) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    transfer.children[index].setAttribute('tableValues', `0 ${midtone} 1`);
+  }
+  themeRoot.style.setProperty(property, `grayscale(1) brightness(${brightness}) url(#keycap-${layer}-colorize)`);
+}
+document.addEventListener('DOMContentLoaded', () => ['face', 'base'].forEach(applyKeycapColor));
+for (const [name, value] of Object.entries({
+  'highlight-color': keycapTheme.highlightColor, 'font-color': keycapTheme.fontColor,
+  'font-shadow': keycapTheme.fontShadow, 'arrow-color': keycapTheme.arrow.color,
+  'arrow-size': keycapTheme.arrow.size + 'cqw', 'arrow-distance': keycapTheme.arrow.distance + 'cqw'
+})) themeRoot.style.setProperty('--keycap-' + name, value);
 themeRoot.style.setProperty('--game-top', GAME_THEME.background.topColor);
 themeRoot.style.setProperty('--game-bottom', GAME_THEME.background.bottomColor);
 themeRoot.style.setProperty('--handheld-bg', GAME_THEME.handheldBg);

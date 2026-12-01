@@ -296,21 +296,22 @@ body::before, .startup-splash {
   row-gap:var(--settings-item-gap);
   font-size:var(--settings-item-font-size);
 }
-.settings-menu-list[data-can-scroll-up]::before,
-.settings-menu-list[data-can-scroll-down]::after {
+.menu-list-window { position:relative; min-height:0; }
+.menu-list-window [hidden] { display:none; }
+.menu-list-window[data-can-scroll-up]::before,
+.menu-list-window[data-can-scroll-down]::after {
   content:"";
   position:absolute;
-  left:50%;
-  transform:translateX(-50%);
-  border-inline:2.875cqh solid transparent;
+  right:0;
+  border-inline:1.2cqh solid transparent;
   filter:var(--led-filter);
 }
-.settings-menu-list[data-can-scroll-up]::before {
-  bottom:calc(100% + 1.5cqh);
+.menu-list-window[data-can-scroll-up]::before {
+  top:0;
   border-bottom:3.125cqh solid currentColor;
 }
-.settings-menu-list[data-can-scroll-down]::after {
-  top:calc(100% + 1.5cqh);
+.menu-list-window[data-can-scroll-down]::after {
+  bottom:0;
   border-top:3.125cqh solid currentColor;
 }
 .settings-menu-list .camera-list-row { position:relative; padding:0 7.5cqh; }
@@ -381,3 +382,40 @@ body::before, .startup-splash {
 .startup-spinner { width:22px; height:22px; border:2px solid #fff3ec55; border-top-color:#fff3ec; border-radius:50%; animation:startup-spin .8s linear infinite; }
 @keyframes startup-spin { to { transform:rotate(1turn); } }
 @media (prefers-reduced-motion:reduce) { .startup-spinner { animation:none; } }
+
+.game-button[hidden], .pi-display[hidden] { display:none; }
+.keycap { container-type:inline-size; }
+.button-pad .keycap img, .keycap-mask, .keycap-face, .keycap-highlight {
+  position:absolute; inset:0; width:100%; height:100%; pointer-events:none;
+}
+.button-pad .keycap img { image-rendering:pixelated; }
+.keycap-art { filter:var(--keycap-face-filter); }
+.keycap-base { filter:var(--keycap-base-filter); }
+.keycap-highlight { background:var(--keycap-highlight-color); mask:url('assets/keycaps/keycap-1-slot-highlight.png') center / contain no-repeat; image-rendering:pixelated; }
+.keycap-mask { clip-path:inset(0 0 7.142857% 0); } /* Cap ends at row 39 of 42. */
+.keycap-face { transition:transform var(--keycap-release) ease-out; }
+.keycap-face.is-pressed { transform:translateY(var(--keycap-distance)); transition-duration:var(--keycap-press); }
+.keycap-label { position:absolute; top:36%; left:50%; transform:translate(-50%, -50%);
+  font:700 40cqw/1 'Ari W9500 Bold', monospace; pointer-events:none; }
+.keycap-number { color:var(--keycap-font-color); text-shadow:var(--keycap-font-shadow); }
+.keycap-direction { position:absolute; left:50%; top:calc(100% + var(--keycap-arrow-distance));
+  width:var(--keycap-arrow-size); aspect-ratio:1; transform:translateX(-50%) rotate(var(--direction)); }
+.keycap-direction::before { content:''; position:absolute; inset:15% 0; background:var(--keycap-arrow-color);
+  clip-path:polygon(40% 0,60% 0,60% 25%,75% 25%,75% 50%,90% 50%,90% 75%,100% 75%,100% 100%,0 100%,0 75%,10% 75%,10% 50%,25% 50%,25% 25%,40% 25%); }
+.pi-display { position:absolute; inset:0; align-content:center; text-align:center; font-family:'Ari W9500 Display', monospace; }
+.pi-display { display:grid; gap:3cqh; overflow:hidden; }
+.pi-score { font-size:7cqh; }
+.pi-line { position:relative; height:1em; font-size:22cqh; font-variant-numeric:tabular-nums; }
+.pi-history { position:absolute; right:calc(50% + .5ch); white-space:pre; }
+.pi-display[data-first] .pi-history { right:50%; transform:translateX(50%); }
+.pi-display[data-first] .pi-cursor { visibility:hidden; }
+.pi-cursor { animation:pi-blink 1s step-end infinite; }
+@keyframes pi-blink { 50% { opacity:0; } }
+.pi-rotate { display:grid; gap:2cqh; text-align:center; white-space:nowrap; }
+.pi-rotate small { font-size:6cqh; letter-spacing:.06em; }
+.pi-rotate svg { width:.85em; height:.85em; fill:none; stroke:currentColor; stroke-width:2; transform:scaleX(-1); filter:var(--led-filter); }
+
+.run-results[data-pi] .run-results-track { animation:none; width:auto; }
+.run-results[data-pi] .run-results-ticker { --scroll-mask:none; }
+.run-results[data-pi] .run-results-copy { padding:0; justify-content:center; flex:1; }
+.run-results[data-pi] .run-results-copy[aria-hidden] { display:none; }
