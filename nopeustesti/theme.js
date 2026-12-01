@@ -78,8 +78,8 @@ function ledHaloOffsets(spread) {
 function ledSampleOpacity(glow) {
   return 1 - (1 - glow.opacity) ** (1 / ledHaloOffsets(glow.radius).length);
 }
-themeRoot.style.setProperty('--led-sample-color',
-  `color-mix(in srgb, ${GAME_THEME.textGlow.color} ${ledSampleOpacity(GAME_THEME.textGlow) * 100}%, transparent)`);
+themeRoot.style.setProperty('--text-glow-color',
+  `color-mix(in srgb, ${GAME_THEME.textGlow.color} ${GAME_THEME.textGlow.opacity * 100}%, transparent)`);
 
 const touchDisplay = matchMedia('(pointer: coarse)');
 const appDisplay = matchMedia('(display-mode: standalone), (display-mode: fullscreen) and (pointer: coarse)');

@@ -113,8 +113,11 @@
   function render(state) {
     const pressed = state.holds.size > 0;
     const lit = state.lit || (menuFeedback && pressed);
+    if (state.renderedLit === lit && state.renderedPressed === pressed) return;
     state.renderArt(lit, pressed);
-    state.button.setAttribute('aria-pressed', String(pressed));
+    if (state.renderedPressed !== pressed) state.button.setAttribute('aria-pressed', String(pressed));
+    state.renderedLit = lit;
+    state.renderedPressed = pressed;
   }
   function press(state, id) {
     if (state.button.hidden || window.GameSession?.phase === 'recovering' || state.holds.has(id)) return;

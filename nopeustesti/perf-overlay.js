@@ -12,6 +12,15 @@ export function showPerfOverlay() {
   let windowStart;
   let previousFrame;
   const frameGaps = [];
+  let tapFrames = 0;
+  let tapMax = 0;
+  let lastTapMax;
+  function recordTap(event) {
+    if (!event.target.closest('.game-button')) return;
+    tapFrames = 2;
+    tapMax = 0;
+  }
+  document.addEventListener('pointerdown', recordTap, true);
   const longTasks = [];
   const taskObserver = globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')
     ? new PerformanceObserver(entries => longTasks.push(...entries.getEntries()))
@@ -19,7 +28,14 @@ export function showPerfOverlay() {
 
   function sample(now) {
     windowStart ??= now;
-    if (previousFrame !== undefined) frameGaps.push(now - previousFrame);
+    if (previousFrame !== undefined) {
+      const gap = now - previousFrame;
+      frameGaps.push(gap);
+      if (tapFrames > 0) {
+        tapMax = Math.max(tapMax, gap);
+        if (--tapFrames === 0) lastTapMax = tapMax;
+      }
+    }
     previousFrame = now;
 
     const elapsed = now - windowStart;
@@ -29,6 +45,7 @@ export function showPerfOverlay() {
       const p95 = frameGaps[Math.ceil(frameGaps.length * .95) - 1];
       const peak = frameGaps[frameGaps.length - 1];
       let metrics = `${fps} FPS · frame p95/max ${p95.toFixed(1)}/${peak.toFixed(1)} ms`;
+      if (lastTapMax !== undefined) metrics += ` · last tap max ${lastTapMax.toFixed(1)} ms`;
 
       if (taskObserver) {
         longTasks.push(...taskObserver.takeRecords());
@@ -56,6 +73,8 @@ export function showPerfOverlay() {
       cancelAnimationFrame(frame);
       taskObserver?.disconnect();
       frameGaps.length = longTasks.length = 0;
+      tapFrames = 0;
+      lastTapMax = undefined;
       previousFrame = windowStart = undefined;
       return;
     }
@@ -68,6 +87,7 @@ export function showPerfOverlay() {
   overlay.addEventListener('click', () => {
     cancelAnimationFrame(frame);
     taskObserver?.disconnect();
+    document.removeEventListener('pointerdown', recordTap, true);
     document.removeEventListener('visibilitychange', updateVisibility);
     overlay.remove();
   });

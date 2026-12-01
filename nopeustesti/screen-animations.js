@@ -34,7 +34,7 @@ const SCREEN_ANIMATIONS = {
     }
   }
   function measure() {
-    if (!copy) return;
+    if (!copy || animation === 'static') return;
     const screenRect = display.getBoundingClientRect();
     const messageRect = message.getBoundingClientRect();
     screenWidth = screenRect.width;
@@ -63,6 +63,17 @@ const SCREEN_ANIMATIONS = {
     onComplete = complete;
     if (!SCREEN_ANIMATIONS[name]) throw new Error(`Unknown screen animation: ${name}`);
     const changed = animation !== name;
+    // Consecutive scores share the same centered text node, even across digit widths.
+    if (!changed && name === 'static' && typeof content === 'string' && !icon &&
+        message.dataset.typography === variant && copy?.childNodes.length === 1 &&
+        copy.firstChild.nodeType === Node.TEXT_NODE) {
+      copy.firstChild.data = content;
+      message.setAttribute('aria-label', content);
+      message.style.opacity = '1';
+      onComplete = null;
+      complete?.();
+      return;
+    }
     animation = name;
     settings = SCREEN_ANIMATIONS[name];
     speed = entrySpeed ?? settings.speed;
@@ -88,7 +99,12 @@ const SCREEN_ANIMATIONS = {
     }
     track.replaceChildren(copy);
     message.replaceChildren(track);
-    measure();
+    if (name === 'static') {
+      stopped = true;
+      message.classList.add('is-animating');
+      onComplete = null;
+      complete?.();
+    } else measure();
   }
   function playSequence(steps, { repeatFrom = 0, onLoopStart = null } = {}) {
     showStep({ steps, repeatFrom, onLoopStart, index: 0 });

@@ -114,6 +114,10 @@ body::before, .startup-splash {
 :root[data-transform-motion] .scroll-loop-track { left:0; transform:translate(var(--marquee-x, 0px), -50%); }
 :root[data-transform-motion] .screen-message.is-animating:not([data-animation="static"]) .scroll-loop-track { will-change:transform; }
 .scroll-loop-copy { display:block; flex:none; white-space:pre; }
+.screen-message[data-animation="static"] .scroll-loop-track,
+:root[data-transform-motion] .screen-message[data-animation="static"] .scroll-loop-track {
+  position:static; transform:none;
+}
 .screen-bottom-row { display:grid; grid-template-columns:1fr 1fr 1fr; align-items:center; gap:2.5cqh; min-width:0; font-family:var(--led-bottom-font, 'DS-DIGIT', monospace); font-size:var(--led-bottom-font-size, 15cqh); letter-spacing:var(--led-letter-spacing, .08em); }
 .screen-bottom-item { display:flex; align-items:center; gap:.25em; min-width:0; }
 .screen-bottom-left { justify-content:flex-start; }
@@ -170,7 +174,16 @@ body::before, .startup-splash {
   animation: hud-coin-spin .6s steps(6, jump-none) infinite;
 }
 @keyframes hud-coin-spin { to { -webkit-mask-position: 100% 0; mask-position: 100% 0; } }
-@media (prefers-reduced-motion: reduce) { .hud-coin::before { animation: none; } }
+.score-screen[data-glow] .hud-coin { filter:none; position:relative; }
+.score-screen[data-glow] .hud-coin::before {
+  position:absolute; inset:-50%; width:200%; height:200%; mask:none; -webkit-mask:none;
+  background: url('assets/ui/hud-coin-glow.png') 0 0 / 600% 100% no-repeat;
+  animation-name:hud-coin-glow-spin;
+}
+@keyframes hud-coin-glow-spin { to { background-position:100% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .hud-coin::before, .score-screen[data-glow] .hud-coin::before { animation:none; }
+}
 .screen-bottom-row[data-view="practice-game"] { grid-template-columns:1fr; }
 .screen-bottom-row[data-view="practice-result"] > .screen-bottom-right { grid-column:3; }
 .lobby-controls { position:absolute; inset:0; }

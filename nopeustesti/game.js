@@ -383,7 +383,6 @@
     Platformer.act(event.detail.color, beats - queue.length);
     score++;
     ScreenText.show(String(score), 'static', { variant: 'score' });
-    renderFooter();
   });
   document.addEventListener('visibilitychange', () => {
     if (phase === 'recovering') { scheduleResume(); return; }

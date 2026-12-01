@@ -275,14 +275,14 @@ function applyLayout() {
   const hudHeight = Math.min(glassHeight, (display.width - 2 * frame.inset) / GAME_LAYOUT.hudReferenceAspect);
   screen.style.setProperty('--glass-height', glassHeight + 'px');
   screen.style.setProperty('--hud-height', hudHeight + 'px');
+  screen.toggleAttribute('data-glow', GRAPHICS_CONFIG.glowEnabled);
   if (GRAPHICS_CONFIG.glowEnabled) {
     const textGlow = ledGlowAtHeight(GAME_THEME.textGlow, hudHeight);
     const { radius, blur } = ledGlowAtHeight(GAME_THEME.iconGlow, hudHeight);
     screen.style.setProperty('--led-radius', `${radius}px`);
     screen.style.setProperty('--led-blur', `${blur}px`);
-    // Text shadows have no spread parameter. Sample the halo around each glyph.
-    screen.style.setProperty('--led-shadow', ledHaloOffsets(textGlow.radius).map(([x, y]) =>
-      `${x}px ${y}px ${textGlow.blur}px var(--led-sample-color)`).join(', '));
+    screen.style.setProperty('--led-shadow',
+      `0 0 ${textGlow.blur + textGlow.radius}px var(--text-glow-color)`);
     document.querySelector('#led-icon-glow feMorphology').setAttribute('radius', radius);
     const blurFilter = document.querySelector('#led-icon-glow feGaussianBlur');
     blurFilter.setAttribute('in', radius > 0 ? 'expanded' : 'SourceAlpha');
