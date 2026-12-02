@@ -113,12 +113,16 @@ const Platformer = (() => {
   watchPixelRatio();
 
   function cuePosition(now) {
-    const fraction = Math.min(1, Math.max(0, (now - run.startedAt) / run.beatMs));
-    if (run.beats === 1 && fraction < run.rampBeats) {
+    // The timer may have delivered the new beat before this frame's timestamp,
+    // or may still be pending after the boundary. Sample the scheduled timeline.
+    const previous = now < run.startedAt ? run.previousBeat : null;
+    const { beats, startedAt, beatMs } = previous ?? run;
+    const fraction = Math.max(0, (now - startedAt) / beatMs);
+    if (beats === 1 && fraction < run.rampBeats) {
       // With linear acceleration, travel grows with the square of elapsed time.
       return 1 + (run.rampBeats + fraction ** 2 / run.rampBeats) / 2;
     }
-    return run.beats + fraction;
+    return beats + fraction;
   }
   function actionBeat(cueBeat) {
     return cueBeat + 1;
@@ -733,10 +737,10 @@ const Platformer = (() => {
     },
     beat(scheduledAt, nextBeat) {
       if (!run) return;
+      run.previousBeat = { beats: run.beats, startedAt: run.startedAt, beatMs: run.beatMs };
       run.beats++;
       run.startedAt = scheduledAt;
       run.beatMs = nextBeat - scheduledAt;
-      advanceWorld(performance.now());
     },
     trip(recoveryMs = null) {
       if (!run || (recoveryMs === null && (MenuCamera.reducedMotion || document.hidden))) {
@@ -766,12 +770,13 @@ const Platformer = (() => {
     endRun,
     act(color, cueBeat) {
       if (!run) return;
-      const now = performance.now();
-      advanceWorld(now);
+      if (run.piHints) advanceWorld(performance.now());
       const beat = actionBeat(cueBeat);
       actions.push({ color, beat, obstacle: obstacles.find(obstacle => obstacle.beat === beat), coins: coinGroups.get(beat) });
       run.confirmedCue = cueBeat;
-      run.earlyPress = earlyPressStrength(cueBeat, run.cue);
+      if (!run.pi && settings.earlyPressNudge.maxRight) {
+        run.earlyPress = earlyPressStrength(cueBeat, cuePosition(performance.now()));
+      }
     }
   };
 })();
