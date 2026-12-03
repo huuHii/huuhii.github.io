@@ -19,7 +19,8 @@ export function showPerfOverlay() {
   };
   let worldTime, worldPosition, lastStep, tapSteps, lastTapSteps;
   const hitGaps = [];
-  let scoreBefore, downAt, lastHandlerMs, hit, worst;
+  const recentHits = [];
+  let scoreBefore, downAt, pointerTimestampMs, lastHandlerMs, hit, worst;
   const recentBeats = [];
   function recordBeat(beat) {
     recentBeats.push(beat);
@@ -28,11 +29,11 @@ export function showPerfOverlay() {
   const save = document.createElement('button');
   save.type = 'button';
   save.className = 'perf-trace-save';
-  save.textContent = 'Save slowest hit';
+  save.textContent = 'Save hit trace';
   save.hidden = true;
   document.body.append(save);
   save.onclick = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(worst, null, 2)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ ...worst, recentHits }, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = 'slowest-hit.json';
@@ -45,7 +46,8 @@ export function showPerfOverlay() {
     if (scoreBefore === undefined) return;
     if (GameSession.phase === 'playing' && GameSession.score > scoreBefore) {
       lastHandlerMs = performance.now() - downAt;
-      hit = { score: GameSession.score, inputStartMs: downAt, handlerMs: lastHandlerMs };
+      hit = { score: GameSession.score, pointerTimestampMs, inputStartMs: downAt, handlerMs: lastHandlerMs,
+        latestBeatStartMs: recentBeats.at(-1)?.startMs };
     } else tapSteps = undefined;
     scoreBefore = undefined;
   }
@@ -63,9 +65,12 @@ export function showPerfOverlay() {
           lastTapSteps = tapSteps;
           const gapMs = Math.max(tapSteps[1].ms, tapSteps[2].ms);
           hitGaps.push(gapMs);
+          const sample = { ...hit, gapMs, frames: tapSteps,
+            beats: recentBeats.filter(beat => beat.endMs >= tapSteps[0].frameTimestampMs - tapSteps[0].ms) };
+          recentHits.push(sample);
+          if (recentHits.length > 20) recentHits.shift();
           if (!worst || gapMs > worst.gapMs) {
-            worst = { ...hit, gapMs, frames: tapSteps,
-              beats: recentBeats.filter(beat => beat.endMs >= tapSteps[0].frameTimestampMs - tapSteps[0].ms) };
+            worst = sample;
             save.hidden = false;
           }
           if (hitGaps.length > 20) hitGaps.shift();
@@ -85,6 +90,7 @@ export function showPerfOverlay() {
     if (event.type === 'pointerdown' && GameSession.phase === 'playing') {
       scoreBefore = GameSession.score;
       downAt = performance.now();
+      pointerTimestampMs = event.timeStamp;
       tapSteps = lastStep ? [lastStep] : undefined;
     }
   }
