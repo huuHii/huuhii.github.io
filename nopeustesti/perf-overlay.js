@@ -20,6 +20,8 @@ export function showPerfOverlay() {
   let worldTime, worldPosition, lastStep, tapSteps, lastTapSteps;
   const hitGaps = [];
   const recentHits = [];
+  const displayTaps = [];
+  let displayTap;
   let scoreBefore, downAt, pointerTimestampMs, lastHandlerMs, hit, worst;
   const recentBeats = [];
   function recordBeat(beat) {
@@ -33,7 +35,7 @@ export function showPerfOverlay() {
   save.hidden = true;
   document.body.append(save);
   save.onclick = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ ...worst, recentHits }, null, 2)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ ...worst, recentHits, displayTaps }, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = 'slowest-hit.json';
@@ -53,12 +55,22 @@ export function showPerfOverlay() {
   }
   function recordWorld(now, position, renderStartMs, groundStartMs, groundEndMs, renderEndMs) {
     if (position === null) {
+      displayTap = undefined;
       worldTime = worldPosition = lastStep = tapSteps = undefined;
       return;
     }
     if (worldTime !== undefined && now > worldTime) {
       const step = { px: position - worldPosition, ms: now - worldTime, frameTimestampMs: now,
         renderStartMs, groundStartMs, groundEndMs, renderEndMs };
+      if (displayTap) {
+        displayTap.frames.push(step);
+        if (displayTap.frames.length === 3) {
+          displayTap.gapMs = Math.max(displayTap.frames[1].ms, step.ms);
+          displayTaps.push(displayTap);
+          if (displayTaps.length > 20) displayTaps.shift();
+          displayTap = undefined;
+        }
+      }
       if (tapSteps) {
         tapSteps.push(step);
         if (tapSteps.length === 3) {
@@ -83,6 +95,17 @@ export function showPerfOverlay() {
     worldPosition = position;
   }
   function recordInput(event) {
+    if (event.type === 'pointerdown' && event.button === 0) {
+      // Discard overlapping samples so a scored press cannot contaminate the control.
+      displayTap = undefined;
+      if (event.target.closest('.display-housing') && !event.target.closest('button') &&
+          GameSession.phase === 'playing' && lastStep) {
+        tapSteps = undefined;
+        displayTap = { score: GameSession.score, pointerTimestampMs: event.timeStamp,
+          inputStartMs: performance.now(), latestBeatStartMs: recentBeats.at(-1)?.startMs, frames: [lastStep] };
+        return;
+      }
+    }
     if (event.button !== 0 || !event.target.closest('.game-button')) return;
     const sample = inputSamples[event.type];
     sample.frames = 2;
@@ -151,7 +174,7 @@ export function showPerfOverlay() {
         metrics += ` · long tasks ${Math.round(busyMs)} ms/s`;
       }
 
-      overlay.textContent = metrics;
+      overlay.textContent = metrics + ` · display taps ${displayTaps.length}`;
       frameGaps.length = 0;
       baselineGaps.length = 0;
       windowStart = now;
@@ -166,6 +189,7 @@ export function showPerfOverlay() {
       Platformer.setFrameObserver(null);
       GameSession.setBeatObserver(null);
       recentBeats.length = 0;
+      displayTap = undefined;
       worldTime = worldPosition = lastStep = tapSteps = lastTapSteps = undefined;
       scoreBefore = undefined;
       hitGaps.length = 0;
