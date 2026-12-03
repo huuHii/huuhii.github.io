@@ -2,7 +2,7 @@
 const Platformer = (() => {
   const canvas = document.querySelector('.platformer-scene');
   const context = canvas.getContext('2d');
-  const groundMode = new URLSearchParams(location.search).get('ground');
+  const groundMode = new URLSearchParams(location.search).get('ground') ?? 'objects';
   const testCssGround = groundMode === 'css' || groundMode === 'compare' || groundMode === 'objects';
   let groundStrip, groundMotion, groundUntil = 0;
   let sceneryPlan;
@@ -155,7 +155,7 @@ const Platformer = (() => {
     ...CHARACTERS_MENU.options.map(runnerSprite), ...bumps.sprites, ...clouds.sprites,
     ...Object.values(obstacleTypes).map(type => type.sprite), ...coinFrames
   ]);
-  let warmSize, beatLineStamp;
+  let warmSize, sceneGeometry, beatLineStamp;
   let spritesLoaded = false;
   const ready = Promise.all([...sceneSprites].map(sprite => sprite.ready)).then(() => {
     spritesLoaded = true;
@@ -163,8 +163,6 @@ const Platformer = (() => {
   });
 
   function resize() {
-    groundUntil = 0;
-    clearScenery();
     const bounds = canvas.getBoundingClientRect();
     ({ width, height } = bounds);
     if (!width || !height || !context) return;
@@ -179,13 +177,18 @@ const Platformer = (() => {
         (0.5 * layout.beatSpacing * height * scaleAt(centerDepth));
     }
     const ratio = Math.min(GRAPHICS_CONFIG.canvasPixelRatioCap, window.devicePixelRatio || 1);
+    const size = [width, height, ratio, objectScale, travelScale, perspectiveSpread, GRAPHICS_CONFIG.glowEnabled].join('/');
+    if (sceneGeometry !== size) {
+      groundUntil = 0;
+      clearScenery();
+      sceneGeometry = size;
+    }
     const pixelWidth = Math.max(1, Math.round(width * ratio));
     const pixelHeight = Math.max(1, Math.round(height * ratio));
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
     context.imageSmoothingEnabled = false;
-    const size = [width, height, ratio, objectScale, GRAPHICS_CONFIG.glowEnabled].join('/');
     if (spritesLoaded && warmSize !== size) {
       PlatformerSprites.setDisplayScale(pixelHeight / height, height);
       prepareSceneTextures();
@@ -972,6 +975,7 @@ const Platformer = (() => {
     invalidate,
     ready,
     setFrameObserver(observer) { frameObserver = observer; },
+    get renderer() { return sceneryPlan ? 'Object layers' : groundMotion ? 'Strip + canvas objects' : 'Canvas'; },
     enterRunner(runner, view) {
       menuPlayer = runnerSprite(runner);
       runnerView = view;

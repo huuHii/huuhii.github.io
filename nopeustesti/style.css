@@ -107,11 +107,10 @@ body::before, .startup-splash {
   letter-spacing:var(--lobby-press-play-spacing); transform:translateY(var(--lobby-press-play-offset));
 }
 .screen-message[data-animation].is-animating { visibility:visible; }
-.scroll-loop-track { position:absolute; top:50%; left:var(--marquee-x, 0px); transform:translateY(-50%); display:flex; width:max-content; align-items:center; }
+.scroll-loop-track { position:absolute; top:50%; left:0; transform:translate(var(--marquee-x, 0px), -50%); display:flex; width:max-content; align-items:center; }
 /* Keep marquee and camera movement out of layout on touch and standalone views. */
 :root[data-transform-motion] .camera-menu-world { top:0; left:0; transform:translate(var(--camera-x, 0%), var(--camera-y, 0%)); }
 :root[data-transform-motion] .camera-menu-world[data-moving] { will-change:transform; }
-:root[data-transform-motion] .scroll-loop-track { left:0; transform:translate(var(--marquee-x, 0px), -50%); }
 :root[data-transform-motion] .screen-message.is-animating:not([data-animation="static"]) .scroll-loop-track { will-change:transform; }
 .scroll-loop-copy { display:block; flex:none; white-space:pre; }
 .screen-message[data-animation="static"] .scroll-loop-track,

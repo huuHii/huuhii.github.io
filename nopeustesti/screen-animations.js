@@ -16,25 +16,56 @@ const SCREEN_ANIMATIONS = {
   let frame = null, lastTick = null, stopped = false;
   let sequence = null;
   let onComplete = null;
+  let scroll;
 
-  function render() {
-    if (!cycle) return;
-    let x = start - travelled * screenWidth;
-    if (animation === 'static' || motion.matches) {
-      x = target;
-      stopped = true;
-    } else if (animation === 'scroll-stop') {
-      if (stopped || x <= target) { x = target; stopped = true; }
-    } else if (x <= -cycle) x = -((-x) % cycle);
-    track.style.setProperty('--marquee-x', `${x}px`);
-    if (stopped && onComplete) {
+  function stopScroll() {
+    if (!scroll) return;
+    travelled += (scroll.currentTime ?? 0) * speed / 100000;
+    scroll.cancel();
+    scroll = undefined;
+  }
+  function finishScroll() {
+    track.style.setProperty('--marquee-x', `${target}px`);
+    stopScroll();
+    lastTick = null;
+    stopped = true;
+    if (onComplete) {
       const complete = onComplete;
       onComplete = null;
       complete();
     }
+    scheduleTick();
+  }
+  function animateScroll() {
+    const x = start - travelled * screenWidth;
+    const stop = animation === 'scroll-stop';
+    const pixelsPerMs = screenWidth * speed / 100000;
+    if (motion.matches || stopped || (stop && x <= target) || pixelsPerMs <= 0) {
+      finishScroll();
+      return;
+    }
+    const entering = !stop && x > 0;
+    const from = stop || entering ? x : 0;
+    const to = stop ? target : entering ? 0 : -cycle;
+    const translate = value => `translate(${value}px, -50%)`;
+    scroll = track.animate([{ transform: translate(from) }, { transform: translate(to) }],
+      { duration: (from - to) / pixelsPerMs, iterations: stop || entering ? 1 : Infinity, fill: 'both' });
+    if (!stop && !entering) {
+      const phase = ((-x % cycle) + cycle) % cycle;
+      travelled = (start - from) / screenWidth;
+      scroll.currentTime = phase / pixelsPerMs;
+    }
+    if (entering) scroll.onfinish = () => {
+      stopScroll();
+      travelled = start / screenWidth;
+      animateScroll();
+    };
+    if (stop) scroll.onfinish = finishScroll;
+    if (document.hidden) scroll.pause();
   }
   function measure() {
     if (!copy || animation === 'static') return;
+    stopScroll();
     const screenRect = display.getBoundingClientRect();
     const messageRect = message.getBoundingClientRect();
     screenWidth = screenRect.width;
@@ -48,9 +79,8 @@ const SCREEN_ANIMATIONS = {
     const count = animation === 'scroll-loop' && !motion.matches ? Math.max(2, Math.ceil(screenWidth / cycle) + 2) : 1;
     while (track.children.length > count) track.lastElementChild.remove();
     while (track.children.length < count) track.append(copy.cloneNode(true));
-    render();
     message.classList.add('is-animating');
-    scheduleTick();
+    animateScroll();
   }
   function makeIcon(icon) {
     const symbol = document.createElement('span');
@@ -63,6 +93,7 @@ const SCREEN_ANIMATIONS = {
     onComplete = complete;
     if (!SCREEN_ANIMATIONS[name]) throw new Error(`Unknown screen animation: ${name}`);
     const changed = animation !== name;
+    stopScroll();
     // Consecutive scores share the same centered text node, even across digit widths.
     if (!changed && name === 'static' && typeof content === 'string' && !icon &&
         message.dataset.typography === variant && copy?.childNodes.length === 1 &&
@@ -116,6 +147,7 @@ const SCREEN_ANIMATIONS = {
     scheduleTick();
   }
   function clear() {
+    stopScroll();
     if (frame !== null) cancelAnimationFrame(frame);
     frame = lastTick = copy = sequence = onComplete = null;
     cycle = 0;
@@ -125,7 +157,7 @@ const SCREEN_ANIMATIONS = {
     message.replaceChildren();
   }
   function scheduleTick() {
-    if (frame === null && cycle && !document.hidden && (sequence || (!motion.matches && !stopped))) {
+    if (frame === null && cycle && !document.hidden && sequence && stopped) {
       frame = requestAnimationFrame(tick);
     }
   }
@@ -133,21 +165,16 @@ const SCREEN_ANIMATIONS = {
     frame = null;
     const elapsed = (now - (lastTick ?? now)) / 1000;
     lastTick = now;
-    if (cycle && elapsed > 0) {
-      if (!stopped) {
-        travelled += elapsed * speed / 100;
-        render();
-      } else if (sequence) {
-        sequence.elapsed += elapsed;
-        if (sequence.elapsed >= sequence.holdSeconds) {
-          const next = sequence;
-          next.index = next.index + 1 < next.steps.length ? next.index + 1 : next.repeatFrom;
-          if (next.index === next.repeatFrom && next.onLoopStart) {
-            next.onLoopStart();
-            next.onLoopStart = null;
-          }
-          showStep(next);
+    if (cycle && elapsed > 0 && stopped && sequence) {
+      sequence.elapsed += elapsed;
+      if (sequence.elapsed >= sequence.holdSeconds) {
+        const next = sequence;
+        next.index = next.index + 1 < next.steps.length ? next.index + 1 : next.repeatFrom;
+        if (next.index === next.repeatFrom && next.onLoopStart) {
+          next.onLoopStart();
+          next.onLoopStart = null;
         }
+        showStep(next);
       }
     }
     scheduleTick();
@@ -161,6 +188,10 @@ const SCREEN_ANIMATIONS = {
   });
   document.addEventListener('visibilitychange', () => {
     lastTick = null;
+    if (scroll) {
+      if (document.hidden) scroll.pause();
+      else scroll.play();
+    }
     scheduleTick();
   });
 })();
