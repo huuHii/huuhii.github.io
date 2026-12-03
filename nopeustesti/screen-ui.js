@@ -24,9 +24,10 @@ const SCREEN_UI_LAYOUT = {
   letterSpacing: 0.08
 };
 
-// Load the lobby faces before measuring the startup text.
+// Load the lobby and score faces before the first button response needs them.
 const screenFontsReady = Promise.allSettled(
-  [...new Set([LOBBY_UI.modeTitleStyle.font, LOBBY_UI.pressPlayFont.font, SCREEN_UI_LAYOUT.mainFont, SCREEN_UI_LAYOUT.bottomFont])]
+  [...new Set([LOBBY_UI.modeTitleStyle.font, LOBBY_UI.pressPlayFont.font,
+    SCREEN_UI_LAYOUT.mainFont, SCREEN_UI_LAYOUT.bottomFont, SCREEN_UI_LAYOUT.scoreFont])]
     .map(font => document.fonts.load(`16px '${font}'`))
 );
 

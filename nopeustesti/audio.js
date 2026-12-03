@@ -9,6 +9,7 @@ const GAME_AUDIO = {
   tones: { red: 'd#3_1.mp3', yellow: 'g#3_1.mp3', blue: 'd#4_1.mp3', green: 'g#4_1.mp3' }
 };
 (() => {
+  const disabledForComparison = new URLSearchParams(location.search).get('audio') === '0';
   const volumeKey = 'nopeustesti.audio';
   const channels = ['clackVolume', 'beepVolume', 'sfxVolume'];
   function applyVolume(channel, value) {
@@ -21,6 +22,7 @@ const GAME_AUDIO = {
     for (const channel of channels) applyVolume(channel, saved?.[channel]);
   } catch {}
   let context;
+  let pendingResume;
   let activeTone = null;
   let toneRequest = 0;
   let generation = 0;
@@ -51,8 +53,22 @@ const GAME_AUDIO = {
     return bytes.get(file);
   }
   const cueFiles = [...Object.values(GAME_AUDIO.tones), GAME_AUDIO.sounds.gameOver];
-  const ready = Promise.all([...Object.values(GAME_AUDIO.sounds), ...Object.values(GAME_AUDIO.tones),
-    ...Object.values(GAME_AUDIO.effects)].map(download));
+  function soundEnabled() {
+    return !disabledForComparison && (GAME_AUDIO.clackVolume || GAME_AUDIO.beepVolume || GAME_AUDIO.sfxVolume);
+  }
+  async function prepareSounds() {
+    if (!soundEnabled()) return;
+    const files = [...Object.values(GAME_AUDIO.sounds), ...Object.values(GAME_AUDIO.tones),
+      ...Object.values(GAME_AUDIO.effects)];
+    // Creating the output context can itself take several frames on the first tap.
+    // Decode during startup; gesture listeners resume a suspended context.
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (Audio && !document.hidden) {
+      try { context = new Audio(); } catch { /* Retry inside a gesture if required. */ }
+    }
+    const decoder = context;
+    return Promise.all(files.map(file => decoder ? decode(file, decoder) : download(file)));
+  }
   function decode(file, audioContext) {
     if (!buffers.has(file)) {
       buffers.set(file, download(file).then(async data => {
@@ -66,14 +82,24 @@ const GAME_AUDIO = {
     }
     return buffers.get(file);
   }
-  function unlock() {
-    if (document.hidden) return;
-    if (context?.state === 'closed') context = null;
+  const ready = prepareSounds();
+  function unlock(retryOnGesture = false) {
+    if (document.hidden || !soundEnabled() || context?.state === 'running') return;
+    if (context?.state === 'closed') {
+      context = null;
+      pendingResume = null;
+    }
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) return;
     context ??= new Audio();
     // Safari also uses "interrupted" after a lock, call, or app switch.
-    if (context.state !== 'running') return context.resume().catch(console.warn);
+    if (context.state === 'running') return;
+    if (pendingResume && !retryOnGesture) return pendingResume;
+    const attempt = context.resume().catch(console.warn).finally(() => {
+      if (pendingResume === attempt) pendingResume = null;
+    });
+    pendingResume = attempt;
+    return attempt;
   }
   function stopAll() {
     generation++;
@@ -92,10 +118,12 @@ const GAME_AUDIO = {
       stopAll();
       const previous = context;
       context = null;
+      pendingResume = null;
       needsFreshContext = false;
       if (previous && previous.state !== 'closed') previous.close().catch(console.warn);
     }
-    unlock();
+    // An earlier touch-down may still be waiting for activation at touch-up.
+    unlock(true);
   }
   function background() {
     stopAll();
@@ -113,7 +141,7 @@ const GAME_AUDIO = {
   addEventListener('pageshow', () => { if (context) unlock(); });
   async function play(file, channel) {
     // Don't queue sounds to unexpectedly play when the app is reopened.
-    if (document.hidden || needsFreshContext) return;
+    if (disabledForComparison || document.hidden || needsFreshContext) return;
     const isTone = channel === 'beepVolume';
     const request = isTone ? ++toneRequest : null;
     if (isTone && activeTone) {
@@ -121,12 +149,19 @@ const GAME_AUDIO = {
       activeTone = null;
     }
     try {
-      if (context?.state !== 'running') unlock();
+      const volume = GAME_AUDIO[channel] / GAME_AUDIO.maxVolume;
+      if (!volume) return;
+      const resume = context?.state === 'running' ? null : unlock();
       const audioContext = context;
       const playbackGeneration = generation;
-      const volume = GAME_AUDIO[channel] / GAME_AUDIO.maxVolume;
-      if (!volume || !audioContext) return;
+      if (!audioContext) return;
+      const requestedAt = resume ? performance.now() : 0;
       const buffer = await decode(file, audioContext);
+      if (resume && buffer) {
+        await resume;
+        // A gesture that unlocked audio late mustn't replay a backlog of old taps.
+        if (performance.now() - requestedAt >= buffer.duration * 1000) return;
+      }
       if (!buffer || document.hidden || playbackGeneration !== generation || audioContext !== context || audioContext.state !== 'running' || (isTone && request !== toneRequest)) return;
       const source = audioContext.createBufferSource();
       const sharedGain = channel === 'clackVolume';
@@ -152,6 +187,7 @@ const GAME_AUDIO = {
     unlock,
     ready,
     async prepareRun() {
+      if (disabledForComparison) return true;
       let timer;
       try {
         const resume = unlock();

@@ -159,9 +159,13 @@ body::before, .startup-splash {
 .arrow-cap { z-index:1; transform:translateY(0); transition:transform var(--arrow-release-duration) ease-out; }
 .arrow-cap img { filter:hue-rotate(var(--arrow-hue)) saturate(var(--arrow-saturation)); }
 .arrow-frontframe { z-index:2; }
-.arrow-art .arrow-lit, .arrow-art[data-lit="true"] .arrow-cap img:first-child { visibility:hidden; }
-.arrow-art[data-lit="true"] .arrow-lit { visibility:visible; }
+.arrow-art .arrow-lit, .arrow-art[data-lit="true"] .arrow-cap img:first-child { opacity:0; }
+.arrow-art[data-lit="true"] .arrow-lit { opacity:1; }
 .arrow-cap.is-pressed { transform:translateY(var(--arrow-press-distance)); transition-duration:var(--arrow-press-duration); }
+@media (pointer:coarse) {
+  /* Switch between the two filtered faces without repainting them on every tap or beat. */
+  .arrow-cap img { will-change:opacity; }
+}
 @media (pointer:coarse) and (prefers-reduced-motion:no-preference) {
   .arrow-cap, .keycap-face { will-change:transform; }
 }

@@ -49,7 +49,9 @@ const Platformer = (() => {
   const coinRandom = slotRandom(0, 4);
   const planCoins = WorldCoins.createPlanner(coinRandom);
   const actions = [];
+  const sceneInputs = [];
   let width = 0, height = 0, frame = null;
+  let frameObserver;
   let objectScale = 1, travelScale = 1, perspectiveSpread = layout.perspectiveSpread;
   let run = null;
   let fall = null;
@@ -135,6 +137,20 @@ const Platformer = (() => {
   }
   function runnerDistance() {
     return run ? beatOrigin + run.position * layout.beatSpacing : groundDistance;
+  }
+  function queueSceneInput(apply) {
+    sceneInputs.push({ at: performance.now(), apply });
+    invalidate();
+  }
+  function advanceScene(now) {
+    // A pending animation frame can be timestamped before a just-delivered tap.
+    // Split the timeline at each input so that frame still shows the earlier position.
+    while (sceneInputs.length && sceneInputs[0].at <= now) {
+      const { at, apply } = sceneInputs.shift();
+      advanceWorld(at);
+      apply(at);
+    }
+    advanceWorld(now);
   }
   function advanceWorld(now) {
     if (now <= updatedAt) return;
@@ -560,7 +576,7 @@ const Platformer = (() => {
   }
   function endRun() {
     if (!run) return;
-    advanceWorld(performance.now());
+    advanceScene(performance.now());
     const wasPi = run.pi;
     run = fall = null;
     if (wasPi) resize();
@@ -572,6 +588,31 @@ const Platformer = (() => {
     planCoins.reset();
     invalidate();
   }
+  function confirmAction(color, cueBeat, at) {
+    const beat = actionBeat(cueBeat);
+    actions.push({ color, beat, obstacle: obstacles.find(obstacle => obstacle.beat === beat), coins: coinGroups.get(beat) });
+    run.confirmedCue = cueBeat;
+    if (!run.pi && settings.earlyPressNudge.maxRight) {
+      run.earlyPress = earlyPressStrength(cueBeat, cuePosition(at));
+    }
+  }
+  function beginFall(startedAt, recoveryMs) {
+    const pose = updatePlayer();
+    const { stopSeconds, piMinStopDistance } = settings.fallCamera;
+    const cameraScale = height ? width / (height * scaleAt(centerDepth)) : 0;
+    const ramp = !run.pi && run.beats === 1 && run.rampBeats > 0
+      ? Math.min(1, Math.max(0, (startedAt - run.startedAt) / (run.beatMs * run.rampBeats)))
+      : 1;
+    const speed = layout.beatSpacing * 1000 / run.beatMs * ramp;
+    // Quadratic ease-out starts at twice the average speed over the stop.
+    const stopDistance = speed * stopSeconds / 2;
+    const travel = run.pi ? Math.max(piMinStopDistance * cameraScale, stopDistance) : stopDistance;
+    // Keep the camera's starting position when handing off from the early-press nudge.
+    groundDistance -= cameraNudge * cameraScale;
+    cameraNudge = 0;
+    const startX = pose.x + (cameraScale ? (runnerDistance() - groundDistance) / cameraScale : 0);
+    fall = { startedAt, pose, startX, recoveryMs, startDistance: groundDistance, travel, stopMs: stopSeconds * 1000 };
+  }
   function invalidate() {
     if ((context || MenuCamera.moving) && frame === null && !canvas.hidden && !document.hidden) {
       frame = requestAnimationFrame(render);
@@ -581,12 +622,14 @@ const Platformer = (() => {
     frame = null;
     MenuCamera.update(now);
     if (context && width && height) {
-      advanceWorld(now);
+      advanceScene(now);
       context.clearRect(0, 0, width, height);
       const camera = MenuCamera.position;
       const cameraScale = width / (height * scaleAt(centerDepth));
       const gameDistance = groundDistance - cameraNudge * cameraScale;
       const distance = gameDistance + camera.x * cameraScale;
+      // Horizontal scroll at the ground line, in CSS pixels, for the performance overlay.
+      frameObserver?.(now, run ? distance * height * travelScale : null);
       context.save();
       context.translate(0, -Math.round(camera.y * canvas.height) * height / canvas.height);
       drawClouds(camera);
@@ -644,6 +687,7 @@ const Platformer = (() => {
   return {
     invalidate,
     ready,
+    setFrameObserver(observer) { frameObserver = observer; },
     enterRunner(runner, view) {
       menuPlayer = runnerSprite(runner);
       runnerView = view;
@@ -676,7 +720,8 @@ const Platformer = (() => {
       }
     },
     startRun(startedAt, nextBeat, resumeBeat) {
-      advanceWorld(startedAt);
+      advanceScene(startedAt);
+      sceneInputs.length = 0;
       entranceAt = undefined;
       practiceTempo = 0;
       const beatMs = nextBeat - startedAt;
@@ -711,17 +756,19 @@ const Platformer = (() => {
     previewPi(digit, score) {
       if (run.piHints) this.planBeat(run.target - 1, PI_RULES.actions[digit], score + 1, score);
     },
-    stepPi(digit, score) {
-      const color = PI_RULES.actions[digit];
-      if (!run.piHints) {
-        advanceWorld(performance.now());
-        // Give every confirmed obstacle a beat to enter from beyond the right edge.
-        run.target = Math.max(run.target, run.position + 1);
-      }
-      const cue = run.target - 1;
-      if (!run.piHints) this.planBeat(cue, color, score, score - 1);
-      this.act(color, cue);
-      run.target++;
+    stepPi(digit, score, nextDigit) {
+      queueSceneInput(at => {
+        const color = PI_RULES.actions[digit];
+        if (!run.piHints) {
+          // Give every confirmed obstacle a beat to enter from beyond the right edge.
+          run.target = Math.max(run.target, run.position + 1);
+        }
+        const cue = run.target - 1;
+        if (!run.piHints) this.planBeat(cue, color, score, score - 1);
+        confirmAction(color, cue, at);
+        run.target++;
+        this.previewPi(nextDigit, score);
+      });
     },
     planBeat(beat, color, score, speedPosition) {
       if (!run) return;
@@ -747,36 +794,13 @@ const Platformer = (() => {
         endRun();
         return 0;
       }
-      const startedAt = performance.now();
-      advanceWorld(startedAt);
-      const pose = updatePlayer();
-      const { stopSeconds, piMinStopDistance } = settings.fallCamera;
-      const cameraScale = height ? width / (height * scaleAt(centerDepth)) : 0;
-      const ramp = !run.pi && run.beats === 1 && run.rampBeats > 0
-        ? Math.min(1, Math.max(0, (startedAt - run.startedAt) / (run.beatMs * run.rampBeats)))
-        : 1;
-      const speed = layout.beatSpacing * 1000 / run.beatMs * ramp;
-      // Quadratic ease-out starts at twice the average speed over the stop.
-      const stopDistance = speed * stopSeconds / 2;
-      const travel = run.pi ? Math.max(piMinStopDistance * cameraScale, stopDistance) : stopDistance;
-      // Keep the camera's starting position when handing off from the early-press nudge.
-      groundDistance -= cameraNudge * cameraScale;
-      cameraNudge = 0;
-      const startX = pose.x + (cameraScale ? (runnerDistance() - groundDistance) / cameraScale : 0);
-      fall = { startedAt, pose, startX, recoveryMs, startDistance: groundDistance, travel, stopMs: stopSeconds * 1000 };
-      invalidate();
-      return Math.max(stopSeconds, playerSettings.fall.durationSeconds, settings.obstacleFadeSeconds) * 1000;
+      queueSceneInput(at => beginFall(at, recoveryMs));
+      return Math.max(settings.fallCamera.stopSeconds, playerSettings.fall.durationSeconds, settings.obstacleFadeSeconds) * 1000;
     },
     endRun,
     act(color, cueBeat) {
       if (!run) return;
-      if (run.piHints) advanceWorld(performance.now());
-      const beat = actionBeat(cueBeat);
-      actions.push({ color, beat, obstacle: obstacles.find(obstacle => obstacle.beat === beat), coins: coinGroups.get(beat) });
-      run.confirmedCue = cueBeat;
-      if (!run.pi && settings.earlyPressNudge.maxRight) {
-        run.earlyPress = earlyPressStrength(cueBeat, cuePosition(performance.now()));
-      }
+      queueSceneInput(at => confirmAction(color, cueBeat, at));
     }
   };
 })();

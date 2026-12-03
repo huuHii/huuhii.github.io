@@ -370,9 +370,9 @@
       if (digit !== expected) { fail(); return; }
       // Only a short tail can fit on the glass. The generator keeps its full precision.
       history = (history + digit).slice(-40);
-      Platformer.stepPi(digit, ++score);
+      score++;
       expected = decimals.next().value;
-      Platformer.previewPi(expected, score);
+      Platformer.stepPi(digit, score, expected);
       showPi(true);
       return;
     }

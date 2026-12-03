@@ -143,17 +143,18 @@
   <script src="game.js"></script>
   <script src="startup.js"></script>
   <script type="module">
+    const showPerformance = async () => (await import('./perf-overlay.js')).showPerfOverlay();
+    if (new URLSearchParams(location.search).get('perf') === '1') showPerformance();
     const bolt = document.querySelector('.corner-bolt.top.right');
     let clicks = 0;
     let lastClick = -Infinity;
-    bolt.addEventListener('click', async () => {
+    bolt.addEventListener('click', () => {
       const now = performance.now();
       clicks = now - lastClick <= 450 ? clicks + 1 : 1;
       lastClick = now;
       if (clicks !== 3) return;
       clicks = 0;
-      const { showPerfOverlay } = await import('./perf-overlay.js');
-      showPerfOverlay();
+      showPerformance();
     });
   </script>
 </body>

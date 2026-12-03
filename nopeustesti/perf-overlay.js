@@ -17,11 +17,32 @@ export function showPerfOverlay() {
     pointerdown: { frames: 0, max: 0 },
     pointerup: { frames: 0, max: 0 }
   };
+  let worldTime, worldPosition, lastStep, tapSteps, lastTapSteps;
+  function recordWorld(now, position) {
+    if (position === null) {
+      worldTime = worldPosition = lastStep = tapSteps = undefined;
+      return;
+    }
+    if (worldTime !== undefined && now > worldTime) {
+      const step = { px: position - worldPosition, ms: now - worldTime };
+      if (tapSteps) {
+        tapSteps.push(step);
+        if (tapSteps.length === 3) {
+          lastTapSteps = tapSteps;
+          tapSteps = undefined;
+        }
+      }
+      lastStep = step;
+    }
+    worldTime = now;
+    worldPosition = position;
+  }
   function recordInput(event) {
     if (event.button !== 0 || !event.target.closest('.game-button')) return;
     const sample = inputSamples[event.type];
     sample.frames = 2;
     sample.max = 0;
+    if (event.type === 'pointerdown' && lastStep) tapSteps = [lastStep];
   }
   for (const type of Object.keys(inputSamples)) document.addEventListener(type, recordInput, true);
   const samples = Object.values(inputSamples);
@@ -57,6 +78,10 @@ export function showPerfOverlay() {
       if (samples.some(sample => sample.last !== undefined)) {
         metrics += ` · press/release max ${samples.map(sample => sample.last?.toFixed(1) ?? '–').join('/')} ms`;
       }
+      if (lastTapSteps) {
+        const steps = lastTapSteps.map(({ px, ms }) => `${px.toFixed(1)}px/${ms.toFixed(1)}ms`);
+        metrics += ` · ground before → after press: ${steps.join(' → ')}`;
+      }
 
       if (taskObserver) {
         longTasks.push(...taskObserver.takeRecords());
@@ -83,6 +108,8 @@ export function showPerfOverlay() {
   function updateVisibility() {
     if (document.hidden) {
       cancelAnimationFrame(frame);
+      Platformer.setFrameObserver(null);
+      worldTime = worldPosition = lastStep = tapSteps = lastTapSteps = undefined;
       taskObserver?.disconnect();
       frameGaps.length = baselineGaps.length = longTasks.length = 0;
       for (const sample of samples) {
@@ -94,12 +121,14 @@ export function showPerfOverlay() {
     }
 
     overlay.textContent = 'Sampling performance…';
+    Platformer.setFrameObserver(recordWorld);
     taskObserver?.observe({ type: 'longtask' });
     frame = requestAnimationFrame(sample);
   }
 
   overlay.addEventListener('click', () => {
     cancelAnimationFrame(frame);
+    Platformer.setFrameObserver(null);
     taskObserver?.disconnect();
     for (const type of Object.keys(inputSamples)) document.removeEventListener(type, recordInput, true);
     document.removeEventListener('visibilitychange', updateVisibility);
