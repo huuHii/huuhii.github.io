@@ -270,7 +270,7 @@ const Platformer = (() => {
     }
     PlatformerSprites.prepareGroundGlow(pixel);
     const { length, opacity, spawnChance, thickness } = GROUND_PARTICLES;
-    if (opacity > 0 && spawnChance > 0) {
+    if (GRAPHICS_CONFIG.glowEnabled && opacity > 0 && spawnChance > 0) {
       const rows = Math.max(1, Math.round(thickness / py));
       for (let columns = Math.max(1, Math.round(length[0] / px)); columns <= Math.round(length[1] / px); columns++) {
         PlatformerSprites.prepareParticle(columns, rows);
@@ -362,12 +362,19 @@ const Platformer = (() => {
 
     const bottom = canvas.height - rows;
     context.globalAlpha = opacity;
+    const glow = GRAPHICS_CONFIG.glowEnabled;
+    if (!glow) context.fillStyle = GAME_THEME.ledColor;
     for (const { x, fraction, size } of particles.items) {
       const column = Math.round(projectX(x - distance, fraction * horizon) / px);
       if (column * px < -length[1] || column * px > width) continue;
       const row = Math.round(bottom - fraction * (bottom - top));
-      const { texture, pad } = PlatformerSprites.prepareParticle(Math.max(1, Math.round(size / px)), rows);
-      context.drawImage(texture, (column - pad) * px, (row - pad) * py, texture.width * px, texture.height * py);
+      const columns = Math.max(1, Math.round(size / px));
+      if (glow) {
+        const { texture, pad } = PlatformerSprites.prepareParticle(columns, rows);
+        context.drawImage(texture, (column - pad) * px, (row - pad) * py, texture.width * px, texture.height * py);
+      } else {
+        context.fillRect(column * px, row * py, columns * px, rows * py);
+      }
     }
     context.globalAlpha = 1;
   }

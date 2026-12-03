@@ -29,8 +29,11 @@ const PlayerAnimations = (() => {
   const phase = (elapsed, duration) => duration > 0 ? elapsed / duration : 1;
   const nearestTurn = roll => Math.round(roll / turn) * turn;
 
+  const poseKeys = Object.keys(rest);
   function blend(from, to, amount) {
-    return Object.fromEntries(Object.keys(rest).map(key => [key, from[key] + (to[key] - from[key]) * amount]));
+    const pose = {};
+    for (const key of poseKeys) pose[key] = from[key] + (to[key] - from[key]) * amount;
+    return pose;
   }
 
   function start(color, from, position, distance) {
@@ -55,10 +58,9 @@ const PlayerAnimations = (() => {
     // Reach the pose by the obstacle's leading edge when the gap is short.
     const distanceProgress = !clear && action.approach > 0 ? 1 - approach / action.approach : 0;
     action.entry = clamp(Math.max(action.entry ?? 0, timeProgress, distanceProgress));
-    const target = { ...action.target };
-    if (config.turnsPerBeat) {
-      target.roll = (distance - action.distance) / layout.beatSpacing * config.turnsPerBeat * turn;
-    }
+    const target = config.turnsPerBeat
+      ? { ...action.target, roll: (distance - action.distance) / layout.beatSpacing * config.turnsPerBeat * turn }
+      : action.target;
     if (action.entry < 1) return blend(from, target, ease(action.entry));
     action.heldAt ??= position;
     if (clear && position >= action.heldAt + config.holdBeats) {
