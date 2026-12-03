@@ -2,7 +2,8 @@
 const Platformer = (() => {
   const canvas = document.querySelector('.platformer-scene');
   const context = canvas.getContext('2d');
-  const testCssGround = new URLSearchParams(location.search).get('ground') === 'css';
+  const groundMode = new URLSearchParams(location.search).get('ground');
+  const testCssGround = groundMode === 'css' || groundMode === 'compare';
   let groundStrip, groundMotion, groundBeat;
   function hideGroundStrip() {
     if (!groundMotion) return;
@@ -21,7 +22,18 @@ const Platformer = (() => {
       groundStrip = document.createElement('div');
       groundStrip.className = 'scrolling-ground-test';
       groundStrip.setAttribute('aria-hidden', 'true');
-      canvas.before(groundStrip);
+      if (groundMode === 'compare') {
+        const reference = document.createElement('div');
+        reference.className = 'ground-reference-window';
+        reference.setAttribute('aria-hidden', 'true');
+        reference.append(document.createElement('span'));
+        canvas.before(reference);
+        groundStrip.classList.add('has-reference');
+        // Keep both lanes under the same scene filter, but animate them independently.
+        reference.after(groundStrip);
+      } else {
+        canvas.before(groundStrip);
+      }
     }
     if (!groundMotion) {
       groundStrip.hidden = false;
