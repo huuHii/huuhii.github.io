@@ -293,15 +293,23 @@ const Platformer = (() => {
     const first = Math.floor(left / spacing) - 1;
     const last = Math.ceil(right / spacing) + 1;
     if (first === track.first && last === track.last) return;
+    let start = first;
+    // As the world scrolls forward, only generate slots entering the viewport.
+    if (first >= track.first && first <= track.last && last >= track.last) {
+      let expired = 0;
+      while (expired < items.length && items[expired].slot < first) expired++;
+      if (expired) items.splice(0, expired);
+      start = track.last + 1;
+    } else {
+      items.length = 0;
+    }
     track.first = first;
     track.last = last;
-    items.length = 0;
-    // A world slot has the same contents each time it becomes visible.
-    for (let i = first; i <= last; i++) {
+    for (let i = start; i <= last; i++) {
       const random = slotRandom(i, salt);
       const x = (i + random() * .7) * spacing;
       const item = track.makeItem(random);
-      if (item) items.push({ ...item, x, sprite: sprites[Math.floor(random() * sprites.length)],
+      if (item) items.push({ ...item, slot: i, x, sprite: sprites[Math.floor(random() * sprites.length)],
         mirror: random() < config.mirrorChance });
     }
   }
