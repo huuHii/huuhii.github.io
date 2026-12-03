@@ -473,3 +473,12 @@ body::before, .startup-splash {
   animation:ground-reference-scroll 300ms linear infinite;
 }
 @keyframes ground-reference-scroll { to { transform:translateX(-128px); } }
+.scrolling-ground-test.scenery-ground-line { background:none; }
+.scenery-ground-line::before { content:none; }
+.crt-scene:has(.scenery-ground-line:not([hidden])) { z-index:0; }
+.scenery-ground-line ~ .platformer-scene { z-index:2; }
+.composited-scenery { position:absolute; left:0; pointer-events:none; will-change:transform; }
+.composited-scenery canvas { image-rendering:pixelated; }
+.composited-scenery.scenery-coin { z-index:1; }
+.composited-scenery.scenery-foreground { z-index:3; }
+.composited-scenery.scenery-foreground.scenery-coin { z-index:4; }

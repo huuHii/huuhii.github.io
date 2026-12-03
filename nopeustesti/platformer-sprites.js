@@ -147,16 +147,21 @@ const PlatformerSprites = (() => {
     sprite.stamps.push({ texture, w, h, u: padding / w, v: padding / h });
   }
 
-  function draw(ctx, sprite, x, y, width, height) {
-    if (!sprite.width) return;
-    if (!sprite.stamps.length) {
-      ctx.drawImage(sprite.image, sprite.left, 0, sprite.width, sprite.image.naturalHeight, x, y, width, height);
-      return;
-    }
+  function closestStamp(sprite, height) {
     const target = height * pixelRatio;
     let best = sprite.stamps[0];
     for (const stamp of sprite.stamps) {
       if (Math.abs(stamp.h - target) < Math.abs(best.h - target)) best = stamp;
+    }
+    return best;
+  }
+
+  function draw(ctx, sprite, x, y, width, height) {
+    if (!sprite.width) return;
+    const best = closestStamp(sprite, height);
+    if (!best) {
+      ctx.drawImage(sprite.image, sprite.left, 0, sprite.width, sprite.image.naturalHeight, x, y, width, height);
+      return;
     }
     const padX = width * best.u;
     const padY = height * best.v;
@@ -176,7 +181,7 @@ const PlatformerSprites = (() => {
     return { texture, padding: pad / pixelRatio, width: w / pixelRatio, height: h / pixelRatio };
   }
 
-  return { load, loadFrames, draw, prepareBeatLine, prepare, prepareGroundGlow, drawGroundGlow, prepareParticle,
+  return { load, loadFrames, draw, closestStamp, prepareBeatLine, prepare, prepareGroundGlow, drawGroundGlow, prepareParticle,
     setDisplayScale(ratio, displayHeight) {
       pixelRatio = ratio;
       if (!GRAPHICS_CONFIG.glowEnabled) {

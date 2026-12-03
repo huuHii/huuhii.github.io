@@ -3,8 +3,18 @@ const Platformer = (() => {
   const canvas = document.querySelector('.platformer-scene');
   const context = canvas.getContext('2d');
   const groundMode = new URLSearchParams(location.search).get('ground');
-  const testCssGround = groundMode === 'css' || groundMode === 'compare';
+  const testCssGround = groundMode === 'css' || groundMode === 'compare' || groundMode === 'objects';
   let groundStrip, groundMotion, groundUntil = 0;
+  let sceneryPlan;
+  const scenery = new Map();
+  function clearScenery() {
+    for (const { element, motion } of scenery.values()) {
+      motion.cancel();
+      element.remove();
+    }
+    scenery.clear();
+    sceneryPlan = undefined;
+  }
   function planGroundMotion(distance) {
     const tile = 128;
     const pixelsPerBeat = height * travelScale * layout.beatSpacing;
@@ -12,6 +22,7 @@ const Platformer = (() => {
     let phase = ((atBeat % tile) + tile) % tile;
     let elapsed = 0;
     const frames = [];
+    const beats = [0];
     function point(ms, x) {
       frames.push({ offset: ms, transform: `translateX(${-x}px)` });
     }
@@ -26,6 +37,7 @@ const Platformer = (() => {
       }
       phase = (phase + pixelsPerBeat) % tile;
       elapsed += duration;
+      beats.push(elapsed);
       point(elapsed, phase);
     }
     for (const frame of frames) frame.offset /= elapsed;
@@ -33,12 +45,18 @@ const Platformer = (() => {
     groundMotion = groundStrip.animate(frames, { duration: elapsed, fill: 'both' });
     groundMotion.startTime = run.startedAt;
     groundUntil = run.startedAt + elapsed;
+    if (groundMode === 'objects') {
+      const worldStart = beatOrigin + run.beats * layout.beatSpacing;
+      sceneryPlan = { beats, elapsed, worldStart, startedAt: run.startedAt,
+        cloudStart: cloudDistance - (run.cue - run.beats) * layout.beatSpacing * clouds.config.speed };
+    }
   }
   function hideGroundStrip() {
     if (!groundMotion) return;
     groundMotion.cancel();
     groundMotion = null;
     groundStrip.hidden = true;
+    clearScenery();
   }
   function showGroundStrip(now, distance) {
     if (!testCssGround) return false;
@@ -50,6 +68,7 @@ const Platformer = (() => {
     if (!groundStrip) {
       groundStrip = document.createElement('div');
       groundStrip.className = 'scrolling-ground-test';
+      if (groundMode === 'objects') groundStrip.classList.add('scenery-ground-line');
       groundStrip.setAttribute('aria-hidden', 'true');
       if (groundMode === 'compare') {
         const reference = document.createElement('div');
@@ -145,6 +164,7 @@ const Platformer = (() => {
 
   function resize() {
     groundUntil = 0;
+    clearScenery();
     const bounds = canvas.getBoundingClientRect();
     ({ width, height } = bounds);
     if (!width || !height || !context) return;
@@ -398,6 +418,139 @@ const Platformer = (() => {
       PlatformerSprites.draw(context, item.sprite, x, y, w, h);
     }
   }
+  function sceneryStamp(sprite, w, h) {
+    const stamp = PlatformerSprites.closestStamp(sprite, h);
+    const image = document.createElement('canvas');
+    const padX = w * (stamp?.u ?? 0);
+    const padY = h * (stamp?.v ?? 0);
+    const ratio = canvas.height / height;
+    image.width = Math.max(1, Math.round((w + 2 * padX) * ratio));
+    image.height = Math.max(1, Math.round((h + 2 * padY) * ratio));
+    const brush = image.getContext('2d');
+    brush.scale(ratio, ratio);
+    brush.imageSmoothingEnabled = false;
+    PlatformerSprites.draw(brush, sprite, padX, padY, w, h);
+    Object.assign(image.style, { position: 'absolute', left: -padX + 'px', top: -padY + 'px',
+      width: w + 2 * padX + 'px', height: h + 2 * padY + 'px' });
+    return image;
+  }
+  function animateScenery(item, x, y, depth, create, { parallax = 1, swing, front = false, collectible = false } = {}) {
+    let node = scenery.get(item);
+    if (!node) {
+      const element = document.createElement('div');
+      element.className = 'composited-scenery';
+      element.classList.toggle('scenery-coin', collectible);
+      element.style.top = y + 'px';
+      element.setAttribute('aria-hidden', 'true');
+      element.append(create());
+      canvas.before(element);
+      node = { element };
+      scenery.set(item, node);
+    }
+    if (node.plan !== sceneryPlan) {
+      const { beats, elapsed, startedAt, worldStart } = sceneryPlan;
+      const frames = [];
+      const pixelsPerBeat = height * scaleAt(depth) * layout.beatSpacing * parallax;
+      const slices = swing ? 12 : 1;
+      function keyframe(beat, time) {
+        const rotation = swing ? ` rotate(${swing(worldStart + beat * layout.beatSpacing)}rad)` : '';
+        frames.push({ offset: time / elapsed, transform: `translateX(${x - beat * pixelsPerBeat}px)${rotation}` });
+      }
+      for (let i = 0; i < beats.length - 1; i++) {
+        for (let s = 0; s < slices; s++) {
+          keyframe(i + s / slices, beats[i] + (beats[i + 1] - beats[i]) * s / slices);
+        }
+      }
+      keyframe(beats.length - 1, elapsed);
+      node.motion?.cancel();
+      node.motion = node.element.animate(frames, { duration: elapsed, fill: 'both' });
+      node.motion.startTime = startedAt;
+      node.plan = sceneryPlan;
+    }
+    node.element.classList.toggle('scenery-foreground', front);
+    node.visible = true;
+  }
+  function sceneryImage(sprite, w, h, x = 0, mirror = false) {
+    const container = document.createElement('div');
+    container.style.transform = `translateX(${x + (mirror ? w : 0)}px) scaleX(${mirror ? -1 : 1})`;
+    container.append(sceneryStamp(sprite, w, h));
+    return container;
+  }
+  function drawCompositedTrack(distance) {
+    const horizon = layout['ground-line'];
+    const halfSpan = width / (2 * height * travelScale);
+    const px = width / canvas.width;
+    const py = height / canvas.height;
+    const pixel = groundPixel(py);
+    const y = Math.round((projectY(horizon) - pixel / 2) / py) * py;
+    const origin = sceneryPlan.worldStart;
+    updateTrack(bumps, distance - halfSpan - .5, distance + halfSpan + .5);
+    for (const bump of bumps.items) {
+      if (!bump.sprite?.width) continue;
+      const w = bumpWidth(bump.sprite, pixel, px);
+      const h = bump.sprite.image.naturalHeight * pixel;
+      animateScenery(bump, projectX(bump.x - origin, horizon), y + pixel - h, horizon, () => {
+        const art = sceneryImage(bump.sprite, w, h, 0, bump.mirror);
+        art.style.opacity = settings.groundLineOpacity;
+        return art;
+      });
+    }
+
+    const particleRows = Math.max(1, Math.round(GROUND_PARTICLES.thickness / py));
+    const bottom = canvas.height - particleRows;
+    const top = Math.ceil(projectY(horizon) / py);
+    updateTrack(particles, distance - halfSpan - .15, distance + halfSpan + .5);
+    for (const particle of GROUND_PARTICLES.opacity > 0 ? particles.items : []) {
+      const { x, fraction, size } = particle;
+      const depth = fraction * horizon;
+      const row = Math.round(bottom - fraction * (bottom - top));
+      animateScenery(particle, projectX(x - origin, depth), row * py, depth, () => {
+        const columns = Math.max(1, Math.round(size / px));
+        if (GRAPHICS_CONFIG.glowEnabled) {
+          const { texture, pad } = PlatformerSprites.prepareParticle(columns, particleRows);
+          const mark = document.createElement('canvas');
+          mark.width = texture.width;
+          mark.height = texture.height;
+          mark.getContext('2d').drawImage(texture, 0, 0);
+          Object.assign(mark.style, { position: 'absolute', left: -pad * px + 'px', top: -pad * py + 'px',
+            width: texture.width * px + 'px', height: texture.height * py + 'px', opacity: GROUND_PARTICLES.opacity });
+          return mark;
+        }
+        const mark = document.createElement('div');
+        Object.assign(mark.style, { width: columns * px + 'px',
+          height: (canvas.height - bottom) * py + 'px', background: GAME_THEME.ledColor,
+          opacity: GROUND_PARTICLES.opacity });
+        return mark;
+      });
+    }
+
+    const cloudSpeed = clouds.config.speed;
+    const cloudTravel = sceneryPlan.cloudStart + (run.cue - (origin - beatOrigin) / layout.beatSpacing) * layout.beatSpacing * cloudSpeed;
+    cloudDistance = cloudTravel;
+    updateTrack(clouds, cloudTravel - halfSpan - .5, cloudTravel + halfSpan + .3);
+    for (const cloud of clouds.items) {
+      if (!cloud.sprite?.width) continue;
+      const h = cloud.size * height * objectScale;
+      const w = spriteWidth(cloud.sprite, h);
+      animateScenery(cloud, projectX(cloud.x - sceneryPlan.cloudStart, horizon), projectY(cloud.fromBottom) - h,
+        horizon, () => {
+          const art = sceneryImage(cloud.sprite, w, h, 0, cloud.mirror);
+          art.style.opacity = clouds.config.opacity;
+          return art;
+        }, { parallax: cloudSpeed });
+    }
+  }
+  function finishSceneryFrame() {
+    for (const [item, node] of scenery) {
+      if (node.visible) {
+        node.visible = false;
+      } else {
+        node.motion.cancel();
+        node.element.remove();
+        scenery.delete(item);
+      }
+    }
+  }
   function drawClouds(camera) {
     const config = clouds.config;
     const parallax = MENU_TRANSITIONS.skyParallax * width / (height * travelScale);
@@ -451,7 +604,7 @@ const Platformer = (() => {
     }
     context.globalAlpha = 1;
   }
-  function drawGround(distance, beatDistance) {
+  function drawBeatLines(beatDistance) {
     const horizon = layout['ground-line'];
     const horizonY = projectY(horizon);
     if (beatLineStamp) {
@@ -475,6 +628,11 @@ const Platformer = (() => {
       }
     }
 
+  }
+  function drawGround(distance, beatDistance) {
+    drawBeatLines(beatDistance);
+    const horizon = layout['ground-line'];
+    const horizonY = projectY(horizon);
     // Align the line and the bottom row of each bump to the same backing pixels.
     const px = width / canvas.width;
     const py = height / canvas.height;
@@ -506,25 +664,32 @@ const Platformer = (() => {
     const size = type.size * objectScale;
     return type.hangFromBottom === undefined ? size * scaleAt(depth) / scaleAt(centerDepth) : size;
   }
-  function drawObstacle(obstacle, viewDistance) {
+  function drawObstacle(obstacle, viewDistance, front) {
     const { type, depth } = obstacle;
     if (!type.sprite.image.naturalWidth) return;
     const hanging = type.hangFromBottom !== undefined;
     const size = obstacleSize(obstacle) * height;
     const w = spriteWidth(type.sprite, size);
     const x = projectX(obstacleX(obstacle) - viewDistance, depth);
-    if (x < -size || x > width + size) return;
-    if (hanging) {
-      const swingTravel = type.swingSeconds * 1000 / idleBeatMs * layout.beatSpacing;
+    const preload = sceneryPlan ? width / 2 : 0;
+    if (x < -size - preload || x > width + size + preload) return;
+    const swingTravel = type.swingSeconds * 1000 / idleBeatMs * layout.beatSpacing;
+    const y = projectY(hanging ? depth + (type.hangFromBottom - depth) * objectScale : depth) - size;
+    if (sceneryPlan) {
+      const swing = swingTravel > 0 ? distance =>
+        Math.sin(distance / swingTravel * 2 * Math.PI) * type.swingDegrees * Math.PI / 180 : undefined;
+      animateScenery(obstacle, projectX(obstacleX(obstacle) - sceneryPlan.worldStart, depth), y, depth,
+        () => sceneryImage(type.sprite, w, size, -w / 2), { swing, front });
+    } else if (hanging) {
       const swing = swingTravel > 0 ?
         Math.sin(groundDistance / swingTravel * 2 * Math.PI) * type.swingDegrees * Math.PI / 180 : 0;
       context.save();
-      context.translate(x, projectY(depth + (type.hangFromBottom - depth) * objectScale) - size);
+      context.translate(x, y);
       context.rotate(swing);
       PlatformerSprites.draw(context, type.sprite, -w / 2, 0, w, size);
       context.restore();
     } else {
-      PlatformerSprites.draw(context, type.sprite, x - w / 2, projectY(depth) - size, w, size);
+      PlatformerSprites.draw(context, type.sprite, x - w / 2, y, w, size);
     }
   }
   function drawPlayer(pose, player, x) {
@@ -577,10 +742,29 @@ const Platformer = (() => {
         const w = h * sprite.width / sprite.image.naturalHeight;
         const travel = beatOrigin + coin.position * layout.beatSpacing - viewDistance;
         const x = (layout.player.x + coin.xOffset) * width + travel * height * scale;
-        if (x < -w || x > width + w) continue;
+        const preload = sceneryPlan ? width / 2 : 0;
+        if (x < -w - preload || x > width + w + preload) continue;
         const body = COINS_CONFIG.pickupHeight * runnerHeight(menuPlayer) * perspective * coin.heightScale;
         const y = projectY(coin.depth + (layout.player.fromBottom + coin.lift) * objectScale + body);
-        PlatformerSprites.draw(context, sprite, x - w / 2, y - h / 2, w, h);
+        if (sceneryPlan) {
+          const startX = x + (viewDistance - sceneryPlan.worldStart) * height * scale;
+          animateScenery(coin, startX, y - h / 2, coin.depth, () => {
+            const spin = document.createElement('div');
+            spin.style.transform = `translateX(${-w / 2}px)`;
+            for (const [i, frame] of coinFrames.entries()) {
+              const art = sceneryStamp(frame, w, h);
+              spin.append(art);
+              const offsets = [0, i / coinFrames.length, (i + 1) / coinFrames.length, 1];
+              const animation = art.animate(offsets.map((offset, index) => ({
+                offset, opacity: index === 1 ? 1 : 0, easing: 'steps(1, end)'
+              })), { duration: coinFrames.length * 1000 / COINS_CONFIG.sprite.fps, iterations: Infinity });
+              animation.startTime = 0;
+            }
+            return spin;
+          }, { front: !behindPlayer, collectible: true });
+        } else {
+          PlatformerSprites.draw(context, sprite, x - w / 2, y - h / 2, w, h);
+        }
       }
     }
   }
@@ -721,10 +905,14 @@ const Platformer = (() => {
       let groundStart, groundEnd;
       context.save();
       context.translate(0, -Math.round(camera.y * canvas.height) * height / canvas.height);
-      drawClouds(camera);
+      const stripActive = showGroundStrip(now, distance);
+      if (!sceneryPlan) drawClouds(camera);
       if (camera.y > -layout['ground-line'] && camera.y < 1) {
         if (frameObserver) groundStart = performance.now();
-        if (!showGroundStrip(now, distance)) {
+        if (sceneryPlan) {
+          drawCompositedTrack(distance);
+          if (beatLineStamp) drawBeatLines(gameDistance);
+        } else if (!stripActive) {
           drawGroundParticles(distance);
           drawGround(distance, run ? gameDistance : distance);
         }
@@ -758,7 +946,7 @@ const Platformer = (() => {
           if (pose.visible !== false) drawPlayer(pose, menuPlayer, pose.x * width + scroll + stride);
           context.globalAlpha = obstacleOpacity;
           for (const obstacle of obstacles) {
-            if (obstacle.depth < pose.fromBottom) drawObstacle(obstacle, gameDistance);
+            if (obstacle.depth < pose.fromBottom) drawObstacle(obstacle, gameDistance, true);
           }
           drawCoins(now, gameDistance, pose.fromBottom, false);
           context.globalAlpha = 1;
@@ -766,6 +954,7 @@ const Platformer = (() => {
           drawMenuRunners(now, camera.x);
         }
       }
+      if (sceneryPlan) finishSceneryFrame();
       context.restore();
       frameObserver?.(now, run ? distance * height * travelScale : null,
         started, groundStart, groundEnd, performance.now());
