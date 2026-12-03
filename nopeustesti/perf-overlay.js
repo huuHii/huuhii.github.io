@@ -18,6 +18,15 @@ export function showPerfOverlay() {
     pointerup: { frames: 0, max: 0 }
   };
   let worldTime, worldPosition, lastStep, tapSteps, lastTapSteps;
+  const hitGaps = [];
+  let scoreBefore, downAt, lastHandlerMs;
+  function finishPress() {
+    if (scoreBefore === undefined) return;
+    if (GameSession.phase === 'playing' && GameSession.score > scoreBefore) {
+      lastHandlerMs = performance.now() - downAt;
+    } else tapSteps = undefined;
+    scoreBefore = undefined;
+  }
   function recordWorld(now, position) {
     if (position === null) {
       worldTime = worldPosition = lastStep = tapSteps = undefined;
@@ -29,6 +38,8 @@ export function showPerfOverlay() {
         tapSteps.push(step);
         if (tapSteps.length === 3) {
           lastTapSteps = tapSteps;
+          hitGaps.push(Math.max(tapSteps[1].ms, tapSteps[2].ms));
+          if (hitGaps.length > 20) hitGaps.shift();
           tapSteps = undefined;
         }
       }
@@ -42,9 +53,14 @@ export function showPerfOverlay() {
     const sample = inputSamples[event.type];
     sample.frames = 2;
     sample.max = 0;
-    if (event.type === 'pointerdown' && lastStep) tapSteps = [lastStep];
+    if (event.type === 'pointerdown' && GameSession.phase === 'playing') {
+      scoreBefore = GameSession.score;
+      downAt = performance.now();
+      tapSteps = lastStep ? [lastStep] : undefined;
+    }
   }
-  for (const type of Object.keys(inputSamples)) document.addEventListener(type, recordInput, true);
+  for (const type of Object.keys(inputSamples)) window.addEventListener(type, recordInput, true);
+  window.addEventListener('pointerdown', finishPress);
   const samples = Object.values(inputSamples);
   const longTasks = [];
   const taskObserver = globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')
@@ -79,8 +95,12 @@ export function showPerfOverlay() {
         metrics += ` · press/release max ${samples.map(sample => sample.last?.toFixed(1) ?? '–').join('/')} ms`;
       }
       if (lastTapSteps) {
-        const steps = lastTapSteps.map(({ px, ms }) => `${px.toFixed(1)}px/${ms.toFixed(1)}ms`);
-        metrics += ` · ground before → after press: ${steps.join(' → ')}`;
+        const sorted = [...hitGaps].sort((a, b) => a - b);
+        const middle = Math.floor(sorted.length / 2);
+        const median = (sorted[middle] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2;
+        metrics += ` · ${sorted.length} correct hits: typical longest frame ${median.toFixed(1)} ms`;
+        metrics += ` · last hit handler ${lastHandlerMs.toFixed(1)} ms`;
+        metrics += ` · ground speed before → after ${lastTapSteps.map(s => Math.round(1000 * s.px / s.ms)).join(' → ')} px/s`;
       }
 
       if (taskObserver) {
@@ -110,6 +130,8 @@ export function showPerfOverlay() {
       cancelAnimationFrame(frame);
       Platformer.setFrameObserver(null);
       worldTime = worldPosition = lastStep = tapSteps = lastTapSteps = undefined;
+      scoreBefore = undefined;
+      hitGaps.length = 0;
       taskObserver?.disconnect();
       frameGaps.length = baselineGaps.length = longTasks.length = 0;
       for (const sample of samples) {
@@ -130,7 +152,8 @@ export function showPerfOverlay() {
     cancelAnimationFrame(frame);
     Platformer.setFrameObserver(null);
     taskObserver?.disconnect();
-    for (const type of Object.keys(inputSamples)) document.removeEventListener(type, recordInput, true);
+    for (const type of Object.keys(inputSamples)) window.removeEventListener(type, recordInput, true);
+    window.removeEventListener('pointerdown', finishPress);
     document.removeEventListener('visibilitychange', updateVisibility);
     overlay.remove();
   });

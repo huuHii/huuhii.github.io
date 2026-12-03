@@ -1,6 +1,8 @@
 /* Gameplay controls the countdown, cues, and result screen. */
 (() => {
   const colors = ['red', 'yellow', 'blue', 'green'];
+  const query = new URLSearchParams(location.search);
+  const skipHitScoreDisplay = query.get('perf') === '1' && query.get('score') === '0';
   const footer = document.querySelector('.screen-bottom-row');
   const banner = document.querySelector('.practice-mode-label');
   const runBar = document.querySelector('.run-bar');
@@ -382,7 +384,7 @@
     queue.shift();
     Platformer.act(event.detail.color, beats - queue.length);
     score++;
-    ScreenText.show(String(score), 'static', { variant: 'score' });
+    if (!skipHitScoreDisplay) ScreenText.show(String(score), 'static', { variant: 'score' });
   });
   document.addEventListener('visibilitychange', () => {
     if (phase === 'recovering') { scheduleResume(); return; }
