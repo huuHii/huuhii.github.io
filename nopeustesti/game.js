@@ -272,14 +272,15 @@
     bpm = GameRules.bpmAt(startingScore + beats);
     const scheduledBeat = nextBeat;
     nextBeat += 60000 / GameRules.bpmAt(startingScore + beats + 1);
+    const followingBeatMs = 60000 / GameRules.bpmAt(startingScore + beats + 2);
     if (resuming) {
-      Platformer.startRun(scheduledBeat, nextBeat, beats + 1);
+      Platformer.startRun(scheduledBeat, nextBeat, beats + 1, followingBeatMs);
     } else if (!beats) {
-      Platformer.startRun(scheduledBeat, nextBeat);
+      Platformer.startRun(scheduledBeat, nextBeat, undefined, followingBeatMs);
       ScreenText.show('GO!', 'static');
       if (!practice) tickClock();
     } else {
-      Platformer.beat(scheduledBeat, nextBeat);
+      Platformer.beat(scheduledBeat, nextBeat, followingBeatMs);
     }
     planColors(1);
     const color = plannedColors.shift();

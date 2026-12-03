@@ -119,6 +119,9 @@ const Platformer = (() => {
     // or may still be pending after the boundary. Sample the scheduled timeline.
     const previous = now < run.startedAt ? run.previousBeat : null;
     const { beats, startedAt, beatMs } = previous ?? run;
+    // The timer may be late even though the next tempo is already scheduled.
+    const pastBoundary = now - (startedAt + beatMs);
+    if (!previous && pastBoundary >= 0) return beats + 1 + pastBoundary / run.followingBeatMs;
     const fraction = Math.max(0, (now - startedAt) / beatMs);
     if (beats === 1 && fraction < run.rampBeats) {
       // With linear acceleration, travel grows with the square of elapsed time.
@@ -738,7 +741,7 @@ const Platformer = (() => {
         frame = null;
       }
     },
-    startRun(startedAt, nextBeat, resumeBeat) {
+    startRun(startedAt, nextBeat, resumeBeat, followingBeatMs = nextBeat - startedAt) {
       advanceScene(startedAt);
       sceneInputs.length = 0;
       entranceAt = undefined;
@@ -756,7 +759,7 @@ const Platformer = (() => {
       planCoins.reset();
       beatOrigin = groundDistance - position * layout.beatSpacing;
       cameraNudge = 0;
-      run = { beats: firstBeat, startedAt, beatMs, rampBeats, cue: position, position,
+      run = { beats: firstBeat, startedAt, beatMs, followingBeatMs, rampBeats, cue: position, position,
         confirmedCue: firstBeat - 1, earlyPress: 0 };
       invalidate();
     },
@@ -801,12 +804,13 @@ const Platformer = (() => {
       if (!cue) return;
       obstacles.push({ beat: at, depth: layout.lanes[cue.lane], type: obstacleTypes[cue.type] });
     },
-    beat(scheduledAt, nextBeat) {
+    beat(scheduledAt, nextBeat, followingBeatMs = nextBeat - scheduledAt) {
       if (!run) return;
       run.previousBeat = { beats: run.beats, startedAt: run.startedAt, beatMs: run.beatMs };
       run.beats++;
       run.startedAt = scheduledAt;
       run.beatMs = nextBeat - scheduledAt;
+      run.followingBeatMs = followingBeatMs;
     },
     trip(recoveryMs = null) {
       if (!run || (recoveryMs === null && (MenuCamera.reducedMotion || document.hidden))) {
