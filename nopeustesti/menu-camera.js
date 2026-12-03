@@ -3,6 +3,8 @@ const MenuCamera = (() => {
   const positions = MENU_TRANSITIONS.positions;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const ease = t => (1 - Math.cos(Math.PI * t)) / 2;
+  const samples = Array.from({ length: 49 }, (_, index) => index / 48);
+  const transform = ({ x, y }) => `translate(${-x * 100}%, ${-y * 100}%)`;
   let position = positions.home;
   let transition;
 
@@ -12,10 +14,18 @@ const MenuCamera = (() => {
     element.style.top = `${y * 100}%`;
   }
 
-  function apply(next) {
-    position = next;
-    world.style.setProperty('--camera-x', `${-next.x * 100}%`);
-    world.style.setProperty('--camera-y', `${-next.y * 100}%`);
+  function finish() {
+    const { to, animation, arrived } = transition;
+    position = to;
+    world.style.transform = transform(to);
+    transition = undefined;
+    if (animation) {
+      animation.onfinish = null;
+      animation.cancel();
+    }
+    Platformer.finishMenuMove();
+    arrived();
+    Platformer.drawMenuArrival();
   }
 
   function move(view, arrived) {
@@ -23,33 +33,30 @@ const MenuCamera = (() => {
     const from = position;
     const to = positions[view];
     const duration = from.y === to.y ? MENU_TRANSITIONS.horizontalMs : MENU_TRANSITIONS.verticalMs;
+    transition = { to, arrived };
     if (motion.matches || duration <= 0) {
-      apply(to);
-      arrived();
-    } else {
-      world.setAttribute('data-moving', '');
-      transition = { from, to, duration, arrived, start: undefined };
+      finish();
+      return;
     }
-    Platformer.invalidate();
+
+    const cameraFrames = samples.map(offset => ({
+      offset,
+      x: from.x + (to.x - from.x) * ease(offset),
+      y: from.y + (to.y - from.y) * ease(offset)
+    }));
+    const animation = world.animate(cameraFrames.map(frame => ({ offset: frame.offset, transform: transform(frame) })),
+      { duration, fill: 'both' });
+    transition.animation = animation;
+    const startScene = Platformer.prepareMenuMove({ from, to, duration, cameraFrames });
+    const startTime = performance.now();
+    animation.startTime = startTime;
+    startScene(startTime);
+    animation.onfinish = finish;
   }
 
-  // Draw the canvas and move the HUD on the same frame.
-  function update(now) {
-    if (!transition) return;
-    transition.start ??= now;
-    const { from, to, duration, arrived, start } = transition;
-    const progress = (now - start) / duration;
-    if (progress >= 1 || motion.matches) {
-      apply(to);
-      world.removeAttribute('data-moving');
-      transition = undefined;
-      arrived();
-    } else {
-      const t = ease(progress);
-      apply({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
-    }
-  }
-
-  return { place, move, update, get moving() { return Boolean(transition); }, get position() { return position; },
+  motion.addEventListener('change', () => {
+    if (motion.matches && transition) finish();
+  });
+  return { place, move, get moving() { return Boolean(transition); }, get position() { return position; },
     get reducedMotion() { return motion.matches; } };
 })();

@@ -2,6 +2,7 @@
 const Platformer = (() => {
   const canvas = document.querySelector('.platformer-scene');
   const context = canvas.getContext('2d');
+  let menuMove;
   const groundMode = new URLSearchParams(location.search).get('ground') ?? 'objects';
   const testCssGround = groundMode === 'css' || groundMode === 'compare' || groundMode === 'objects';
   let groundStrip, groundMotion, groundUntil = 0;
@@ -178,7 +179,8 @@ const Platformer = (() => {
     }
     const ratio = Math.min(GRAPHICS_CONFIG.canvasPixelRatioCap, window.devicePixelRatio || 1);
     const size = [width, height, ratio, objectScale, travelScale, perspectiveSpread, GRAPHICS_CONFIG.glowEnabled].join('/');
-    if (sceneGeometry !== size) {
+    const geometryChanged = sceneGeometry !== size;
+    if (geometryChanged) {
       groundUntil = 0;
       clearScenery();
       sceneGeometry = size;
@@ -189,10 +191,15 @@ const Platformer = (() => {
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
     context.imageSmoothingEnabled = false;
-    if (spritesLoaded && warmSize !== size) {
+    const texturesChanged = spritesLoaded && warmSize !== size;
+    if (texturesChanged) {
       PlatformerSprites.setDisplayScale(pixelHeight / height, height);
       prepareSceneTextures();
       warmSize = size;
+    }
+    if (menuMove && (geometryChanged || texturesChanged)) {
+      buildMenuMove();
+      startMenuScene(menuMove.startTime);
     }
     invalidate();
   }
@@ -409,17 +416,19 @@ const Platformer = (() => {
         mirror: random() < config.mirrorChance });
     }
   }
-  function drawScenery(item, x, y, w, h) {
-    if (x + w < -16 || x > width + 16) return;
+  function drawSprite(brush, item, x, y, w, h) {
     if (item.mirror) {
-      context.save();
-      context.translate(x + w, y);
-      context.scale(-1, 1);
-      PlatformerSprites.draw(context, item.sprite, 0, 0, w, h);
-      context.restore();
+      brush.save();
+      brush.translate(x + w, y);
+      brush.scale(-1, 1);
+      PlatformerSprites.draw(brush, item.sprite, 0, 0, w, h);
+      brush.restore();
     } else {
-      PlatformerSprites.draw(context, item.sprite, x, y, w, h);
+      PlatformerSprites.draw(brush, item.sprite, x, y, w, h);
     }
+  }
+  function drawScenery(item, x, y, w, h) {
+    if (x + w >= -16 && x <= width + 16) drawSprite(context, item, x, y, w, h);
   }
   function sceneryStamp(sprite, w, h) {
     const stamp = PlatformerSprites.closestStamp(sprite, h);
@@ -509,21 +518,7 @@ const Platformer = (() => {
       const row = Math.round(bottom - fraction * (bottom - top));
       animateScenery(particle, projectX(x - origin, depth), row * py, depth, () => {
         const columns = Math.max(1, Math.round(size / px));
-        if (GRAPHICS_CONFIG.glowEnabled) {
-          const { texture, pad } = PlatformerSprites.prepareParticle(columns, particleRows);
-          const mark = document.createElement('canvas');
-          mark.width = texture.width;
-          mark.height = texture.height;
-          mark.getContext('2d').drawImage(texture, 0, 0);
-          Object.assign(mark.style, { position: 'absolute', left: -pad * px + 'px', top: -pad * py + 'px',
-            width: texture.width * px + 'px', height: texture.height * py + 'px', opacity: GROUND_PARTICLES.opacity });
-          return mark;
-        }
-        const mark = document.createElement('div');
-        Object.assign(mark.style, { width: columns * px + 'px',
-          height: (canvas.height - bottom) * py + 'px', background: GAME_THEME.ledColor,
-          opacity: GROUND_PARTICLES.opacity });
-        return mark;
+        return particleArt(columns, particleRows, px, py);
       });
     }
 
@@ -542,6 +537,22 @@ const Platformer = (() => {
           return art;
         }, { parallax: cloudSpeed });
     }
+  }
+  function particleArt(columns, rows, px, py) {
+    if (GRAPHICS_CONFIG.glowEnabled) {
+      const { texture, pad } = PlatformerSprites.prepareParticle(columns, rows);
+      const mark = document.createElement('canvas');
+      mark.width = texture.width;
+      mark.height = texture.height;
+      mark.getContext('2d').drawImage(texture, 0, 0);
+      Object.assign(mark.style, { position: 'absolute', left: -pad * px + 'px', top: -pad * py + 'px',
+        width: texture.width * px + 'px', height: texture.height * py + 'px', opacity: GROUND_PARTICLES.opacity });
+      return mark;
+    }
+    const mark = document.createElement('div');
+    Object.assign(mark.style, { width: columns * px + 'px', height: rows * py + 'px',
+      background: GAME_THEME.ledColor, opacity: GROUND_PARTICLES.opacity });
+    return mark;
   }
   function finishSceneryFrame() {
     for (const [item, node] of scenery) {
@@ -634,6 +645,11 @@ const Platformer = (() => {
   }
   function drawGround(distance, beatDistance) {
     drawBeatLines(beatDistance);
+    const halfSpan = width / (2 * height * travelScale);
+    updateTrack(bumps, distance - halfSpan - .5, distance + halfSpan);
+    paintHorizon(context, distance, 0, width);
+  }
+  function paintHorizon(brush, distance, left, right) {
     const horizon = layout['ground-line'];
     const horizonY = projectY(horizon);
     // Align the line and the bottom row of each bump to the same backing pixels.
@@ -641,27 +657,28 @@ const Platformer = (() => {
     const py = height / canvas.height;
     const pixel = groundPixel(py);
     const y = Math.round((horizonY - pixel / 2) / py) * py;
-    const halfSpan = width / (2 * height * travelScale);
-    updateTrack(bumps, distance - halfSpan - .5, distance + halfSpan);
-    context.fillStyle = GAME_THEME.ledColor;
-    context.globalAlpha = settings.groundLineOpacity;
-    PlatformerSprites.drawGroundGlow(context, width, y, pixel);
+    brush.save();
+    brush.translate(-left, 0);
+    brush.fillStyle = GAME_THEME.ledColor;
+    brush.globalAlpha = settings.groundLineOpacity;
+    PlatformerSprites.drawGroundGlow(brush, right - left, y, pixel);
+    brush.translate(left, 0);
     const groundLine = new Path2D();
-    let cursor = 0;
+    let cursor = left;
     for (const bump of bumps.items) {
       if (!bump.sprite?.image.naturalWidth) continue;
       const x = Math.round(projectX(bump.x - distance, horizon) / px) * px;
       const w = bumpWidth(bump.sprite, pixel, px);
-      if (x >= width) break;
-      if (x + w <= 0) continue;
+      if (x >= right) break;
+      if (x + w <= left) continue;
       if (x > cursor) groundLine.rect(cursor, y, x - cursor, pixel);
       const h = bump.sprite.image.naturalHeight * pixel;
-      drawScenery(bump, x, y + pixel - h, w, h);
+      drawSprite(brush, bump, x, y + pixel - h, w, h);
       cursor = Math.max(cursor, x + w);
     }
-    if (cursor < width) groundLine.rect(cursor, y, width - cursor, pixel);
-    context.fill(groundLine);
-    context.globalAlpha = 1;
+    if (cursor < right) groundLine.rect(cursor, y, right - cursor, pixel);
+    brush.fill(groundLine);
+    brush.restore();
   }
   function obstacleSize({ type, depth }) {
     const size = type.size * objectScale;
@@ -771,38 +788,44 @@ const Platformer = (() => {
       }
     }
   }
-  function drawMenuRunners(now, cameraX) {
+  function menuRunnerPoses(now, distance) {
     const { rest } = PlayerAnimations;
+    const poses = [];
     if (menuPlayer) {
       const config = MENU_TRANSITIONS.homeEntrance;
       const t = entranceAt === undefined ? 1 : Math.max(0, Math.min(1, (now - entranceAt) / config.durationMs));
       const progress = 1 - (1 - t) ** 2;
       const anchor = MENU_TRANSITIONS.positions[runnerView].x;
       const stride = runnerView === 'practice' && practiceTempo && !MenuCamera.reducedMotion ?
-        PlayerAnimations.runOffset(groundDistance) * height * t : 0;
-      const x = (anchor + config.startX + (rest.x - config.startX) * progress - cameraX) * width + stride;
+        PlayerAnimations.runOffset(distance) * height * t : 0;
+      const x = (anchor + config.startX + (rest.x - config.startX) * progress) * width + stride;
       const lift = Math.abs(Math.sin(Math.PI * config.strideCycles * t)) * config.bounce * (1 - t);
-      drawPlayer({ ...rest, lift }, menuPlayer, x);
-      if (t === 1) entranceAt = undefined;
+      poses.push({ sprite: menuPlayer, x, lift, opacity: 1 });
     }
-    if (!previewPlayer) return;
+    if (!previewPlayer) return poses;
     const config = CHARACTERS_MENU;
     const anchor = config.previewX + MENU_TRANSITIONS.positions.characters.x;
-    const stride = Math.PI * groundDistance * config.stridesPerHeight;
-    const x = (anchor - cameraX) * width + Math.sin(stride) * height * playerSettings.stride.sway;
+    const stride = Math.PI * distance * config.stridesPerHeight;
+    const x = anchor * width + Math.sin(stride) * height * playerSettings.stride.sway;
     const lift = MenuCamera.reducedMotion ? 0 : Math.abs(Math.sin(stride)) * config.strideBounce;
     if (previewSwap) {
       const t = Math.max(0, Math.min(1, (now - previewSwap.at) / config.swapMs));
       const travel = config.swapTravel * previewSwap.step;
-      context.globalAlpha = 1 - t;
-      drawPlayer({ ...rest, lift: lift + t * travel }, previewSwap.player, x);
-      context.globalAlpha = t;
-      drawPlayer({ ...rest, lift: lift - (1 - t) * travel }, previewPlayer, x);
-      context.globalAlpha = 1;
-      if (t === 1) previewSwap = undefined;
+      poses.push({ sprite: previewSwap.player, x, lift: lift + t * travel, opacity: 1 - t });
+      poses.push({ sprite: previewPlayer, x, lift: lift - (1 - t) * travel, opacity: t });
     } else {
-      drawPlayer({ ...rest, lift }, previewPlayer, x);
+      poses.push({ sprite: previewPlayer, x, lift, opacity: 1 });
     }
+    return poses;
+  }
+  function drawMenuRunners(now, cameraX) {
+    for (const { sprite, x, lift, opacity } of menuRunnerPoses(now, groundDistance)) {
+      context.globalAlpha = opacity;
+      drawPlayer({ ...PlayerAnimations.rest, lift }, sprite, x - cameraX * width);
+    }
+    context.globalAlpha = 1;
+    if (now >= entranceAt + MENU_TRANSITIONS.homeEntrance.durationMs) entranceAt = undefined;
+    if (previewSwap && now >= previewSwap.at + CHARACTERS_MENU.swapMs) previewSwap = undefined;
   }
   function obstacleRange(action, distance) {
     if (!action.obstacle) return { approach: 0, clear: true };
@@ -889,15 +912,195 @@ const Platformer = (() => {
     const startX = pose.x + (cameraScale ? (runnerDistance() - groundDistance) / cameraScale : 0);
     fall = { startedAt, pose, startX, recoveryMs, startDistance: groundDistance, travel, stopMs: stopSeconds * 1000 };
   }
+  function prepareMenuMove({ from, to, duration, cameraFrames }) {
+    if (!context || !width || !height || canvas.hidden) return () => {};
+    const now = performance.now();
+    advanceWorld(now);
+    const startDistance = groundDistance;
+    const startCloud = cloudDistance;
+    const seconds = duration / 1000;
+    const cloudTravel = duration / idleBeatMs * layout.beatSpacing * clouds.config.speed;
+    const warmth = ({ x, y }) => y === 0 ? Math.max(0, Math.min(1, x / MENU_TRANSITIONS.positions.characters.x)) : 0;
+    const fromWarmth = warmth(from);
+    const warmthChange = warmth(to) - fromWarmth;
+    const groundAt = offset => {
+      if (practiceTempo) return startDistance + offset * seconds * practiceTempo / 60 * layout.beatSpacing;
+      // Integrate the camera easing to retain the warm-up track's acceleration.
+      const progress = offset / 2 - Math.sin(Math.PI * offset) / (2 * Math.PI);
+      return startDistance + seconds * CHARACTERS_MENU.groundSpeed * (fromWarmth * offset + warmthChange * progress);
+    };
+    const viewport = document.createElement('div');
+    viewport.className = 'menu-scene-viewport';
+    viewport.setAttribute('aria-hidden', 'true');
+    menuMove = { duration, cameraFrames, now, groundAt, cloudAt: offset => startCloud + cloudTravel * offset, viewport, animations: [] };
+    canvas.before(viewport);
+    buildMenuMove();
+    cancelAnimationFrame(frame);
+    frame = null;
+    return startMenuScene;
+  }
+  function startMenuScene(startTime) {
+    menuMove.startTime = startTime;
+    for (const animation of menuMove.animations) animation.startTime = startTime;
+  }
+  function finishMenuMove() {
+    if (!menuMove) return;
+    const { startTime, duration, groundAt, cloudAt, viewport, animations } = menuMove;
+    const now = performance.now();
+    const progress = Math.max(0, Math.min(1, ((document.timeline.currentTime ?? now) - startTime) / duration));
+    groundDistance = groundAt(progress);
+    cloudDistance = cloudAt(progress);
+    updatedAt = now;
+    for (const animation of animations) animation.cancel();
+    viewport.remove();
+    menuMove = undefined;
+  }
+  function buildMenuMove() {
+    const { cameraFrames, duration, groundAt, cloudAt, viewport, animations, now } = menuMove;
+    for (const animation of animations) animation.cancel();
+    animations.length = 0;
+    const world = document.createElement('div');
+    world.className = 'menu-scene-world';
+    viewport.replaceChildren(world);
+    const animate = (element, frames) => {
+      animations.push(element.animate(frames, { duration, fill: 'both' }));
+    };
+    animate(world, cameraFrames.map(({ offset, y }) => ({ offset, transform: `translateY(${-y * 100}%)` })));
+    const px = width / canvas.width;
+    const py = height / canvas.height;
+    const horizon = layout['ground-line'];
+    const unit = height * travelScale;
+    const halfSpan = width / (2 * unit);
+    const glowMargin = GRAPHICS_CONFIG.glowEnabled ? height * .1 : 0;
+    const cameraScale = width / (height * scaleAt(centerDepth));
+    const frames = cameraFrames.map(({ offset, x, y }) => ({
+      offset, x, y, ground: groundAt(offset) + x * cameraScale,
+      cloud: cloudAt(offset) + x * MENU_TRANSITIONS.skyParallax * width / unit
+    }));
+
+    // Paint scenery that shares a projected speed once, with enough artwork to
+    // cover the camera's entire path. The browser only moves these textures.
+    function plate(travel, top, bottom, paint) {
+      const origin = travel[0];
+      const shifts = travel.map(distance => (distance - origin) * unit);
+      const left = Math.floor(Math.min(...shifts) / px) * px;
+      const right = Math.ceil((width + Math.max(...shifts)) / px) * px;
+      top = Math.floor(top / py) * py;
+      const image = document.createElement('canvas');
+      image.width = Math.round((right - left) / px);
+      image.height = Math.ceil((bottom - top) / py);
+      Object.assign(image.style, { left: `${left}px`, top: `${top}px`,
+        width: `${image.width * px}px`, height: `${image.height * py}px` });
+      const brush = image.getContext('2d');
+      if (!brush) return;
+      brush.setTransform(1 / px, 0, 0, 1 / py, -left / px, -top / py);
+      brush.imageSmoothingEnabled = false;
+      paint(brush, origin, left, right);
+      world.append(image);
+      animate(image, frames.map(({ offset }, index) => ({ offset, transform: `translateX(${-shifts[index]}px)` })));
+    }
+
+    const firstBand = Math.floor(Math.min(...frames.map(({ y }) => y)));
+    const lastBand = Math.min(0, Math.ceil(Math.max(...frames.map(({ y }) => y))));
+    if (firstBand <= lastBand) {
+      const cloudTravel = frames.map(({ cloud }) => cloud);
+      updateTrack(clouds, Math.min(...cloudTravel) - halfSpan - .5, Math.max(...cloudTravel) + halfSpan + .5);
+      const { opacity, fromBottom: [low, high] } = clouds.config;
+      const maxSize = clouds.config.size[1] * height * objectScale;
+      plate(cloudTravel, projectY(high) + firstBand * height - maxSize - glowMargin,
+        projectY(low) + lastBand * height + glowMargin, (brush, origin) => {
+        brush.globalAlpha = opacity;
+        for (let band = firstBand; band <= lastBand; band++) {
+          for (const cloud of clouds.items) {
+            if (!cloud.sprite?.width) continue;
+            const size = cloud.size * height * objectScale;
+            const depth = band % 2 ? high + low - cloud.fromBottom : cloud.fromBottom;
+            drawSprite(brush, cloud, projectX(cloud.x - origin, horizon),
+              projectY(depth) + band * height - size, spriteWidth(cloud.sprite, size), size);
+          }
+        }
+      });
+    }
+    if (!frames.some(({ y }) => y > -horizon && y < 1)) return;
+
+    const groundTravel = frames.map(({ ground }) => ground);
+    const left = Math.min(...groundTravel) - halfSpan;
+    const right = Math.max(...groundTravel) + halfSpan;
+    const horizonY = projectY(horizon);
+    const top = Math.ceil(horizonY / py);
+    const rows = Math.min(canvas.height - top, Math.max(1, Math.round(GROUND_PARTICLES.thickness / py)));
+    if (rows > 0 && GROUND_PARTICLES.opacity > 0 && GROUND_PARTICLES.spawnChance > 0) {
+      updateTrack(particles, left - .15, right + .15);
+      const bottom = canvas.height - rows;
+      for (const { x, fraction, size } of particles.items) {
+        const element = document.createElement('div');
+        element.style.top = `${Math.round(bottom - fraction * (bottom - top)) * py}px`;
+        element.append(particleArt(Math.max(1, Math.round(size / px)), rows, px, py));
+        world.append(element);
+        animate(element, frames.map(({ offset, ground }) => ({
+          offset, transform: `translateX(${projectX(x - ground, fraction * horizon)}px)`
+        })));
+      }
+    }
+    if (beatLineStamp) addMenuBeatLines(world, animate, frames, left, right, horizonY);
+    updateTrack(bumps, left - .5, right);
+    const pixel = groundPixel(py);
+    const bumpHeight = Math.max(0, ...bumps.sprites.map(sprite => sprite.image.naturalHeight)) * pixel;
+    plate(groundTravel, horizonY - bumpHeight - pixel - glowMargin, horizonY + pixel + glowMargin, paintHorizon);
+
+    const poses = frames.map(({ offset }) => menuRunnerPoses(now + duration * offset, groundAt(offset)));
+    for (const [index, { sprite }] of poses[0].entries()) {
+      if (!sprite.pixelHeight) continue;
+      const w = sprite.pixelWidth * px;
+      const h = sprite.pixelHeight * py;
+      const element = document.createElement('div');
+      element.append(sceneryImage(sprite, w, h));
+      world.append(element);
+      animate(element, frames.map(({ offset, x }, i) => {
+        const pose = poses[i][index];
+        const depth = PlayerAnimations.rest.fromBottom + (layout.player.fromBottom + pose.lift) * objectScale;
+        return { offset, opacity: pose.opacity,
+          transform: `translate(${pose.x - x * width - w / 2}px, ${projectY(depth) - h}px)` };
+      }));
+    }
+  }
+  function addMenuBeatLines(world, animate, frames, left, right, top) {
+    const { texture, width: w, height: h, padding } = beatLineStamp;
+    const horizon = layout['ground-line'];
+    const first = Math.ceil((left - beatLineX(0)) / layout.beatSpacing);
+    for (let beat = first; beatLineX(beat) <= right; beat++) {
+      const x = beatLineX(beat);
+      const element = document.createElement('div');
+      const image = document.createElement('canvas');
+      image.width = texture.width;
+      image.height = texture.height;
+      image.getContext('2d').drawImage(texture, 0, 0);
+      Object.assign(image.style, { left: `${-w / 2 - padding}px`, top: `${-padding}px`,
+        width: `${w + padding * 2}px`, height: `${h + padding * 2}px`, opacity: settings.beatLineOpacity });
+      element.append(image);
+      world.append(element);
+      animate(element, frames.map(({ offset, ground }) => {
+        const near = projectX(x - ground, 0);
+        const far = projectX(x - ground, horizon);
+        const rise = height - top;
+        const shift = near - far;
+        return { offset, transform: `translate(${far}px, ${top}px) rotate(${-Math.atan2(shift, rise)}rad) scaleY(${Math.hypot(shift, rise) / h})` };
+      }));
+    }
+  }
   function invalidate() {
-    if ((context || MenuCamera.moving) && frame === null && !canvas.hidden && !document.hidden) {
+    if (context && !menuMove && frame === null && !canvas.hidden && !document.hidden) {
       frame = requestAnimationFrame(render);
     }
+  }
+  function drawMenuArrival() {
+    if (!context || canvas.hidden || document.hidden) return;
+    cancelAnimationFrame(frame);
+    render(performance.now());
   }
   function render(now) {
     const started = frameObserver && performance.now();
     frame = null;
-    MenuCamera.update(now);
     if (context && width && height) {
       advanceScene(now);
       context.clearRect(0, 0, width, height);
@@ -962,7 +1165,7 @@ const Platformer = (() => {
       frameObserver?.(now, run ? distance * height * travelScale : null,
         started, groundStart, groundEnd, performance.now());
     }
-    if (run || MenuCamera.moving || (!MenuCamera.reducedMotion && MenuCamera.position.y < 1)) invalidate();
+    if (run || (!MenuCamera.reducedMotion && MenuCamera.position.y < 1)) invalidate();
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -974,6 +1177,9 @@ const Platformer = (() => {
   return {
     invalidate,
     ready,
+    prepareMenuMove,
+    finishMenuMove,
+    drawMenuArrival,
     setFrameObserver(observer) { frameObserver = observer; },
     get renderer() { return sceneryPlan ? 'Object layers' : groundMotion ? 'Strip + canvas objects' : 'Canvas'; },
     enterRunner(runner, view) {

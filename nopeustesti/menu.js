@@ -27,8 +27,16 @@
     up.setAttribute('aria-hidden', 'true');
     down.setAttribute('aria-hidden', 'true');
     viewport.append(up, down);
+    let fittedWidth, fittedHeight;
     function fit() {
-      if (!viewport.clientHeight) return;
+      const { clientWidth, clientHeight } = viewport;
+      if (!clientHeight) {
+        fittedHeight = 0;
+        return;
+      }
+      if (clientWidth === fittedWidth && clientHeight === fittedHeight) return;
+      fittedWidth = clientWidth;
+      fittedHeight = clientHeight;
       rows.forEach(row => { row.hidden = false; });
       const bounds = rows.map(row => row.getBoundingClientRect());
       const windowBounds = viewport.getBoundingClientRect();
@@ -43,19 +51,19 @@
       rows.forEach((row, i) => { row.hidden = i < top || i > end; });
       up.hidden = top === 0;
       down.hidden = end === rows.length - 1;
+      const hiddenHeight = bounds[top].top - bounds[0].top;
       function alignArrow(arrow, row) {
-        const bounds = row.getBoundingClientRect();
-        const center = bounds.top + bounds.height / 2 - windowBounds.top;
+        const { top, height } = bounds[row];
+        const center = top + height / 2 - hiddenHeight - windowBounds.top;
         arrow.style.top = `${100 * center / windowBounds.height}%`;
       }
-      if (!up.hidden) alignArrow(up, rows[top]);
-      if (!down.hidden) alignArrow(down, rows[end]);
+      if (!up.hidden) alignArrow(up, top);
+      if (!down.hidden) alignArrow(down, end);
       viewport.toggleAttribute('data-shared-arrow-row', top === end && !up.hidden && !down.hidden);
       update(top, end < rows.length - 1);
     }
     const observer = new ResizeObserver(fit);
     observer.observe(viewport);
-    observer.observe(rows[0].closest('table, ul'));
     listObservers.set(id, observer);
     fit();
   }
@@ -450,8 +458,8 @@
       Platformer.setPracticeTempo(0);
     }
     delete document.documentElement.dataset.piScreen;
-    draw[target]();
     selectPanel(outgoing, target);
+    draw[target]();
     MenuCamera.move(target, () => {
       if (target !== 'characters') Platformer.hidePreview();
       view = target;
