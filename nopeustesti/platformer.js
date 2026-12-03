@@ -4,7 +4,36 @@ const Platformer = (() => {
   const context = canvas.getContext('2d');
   const groundMode = new URLSearchParams(location.search).get('ground');
   const testCssGround = groundMode === 'css' || groundMode === 'compare';
-  let groundStrip, groundMotion, groundBeat;
+  let groundStrip, groundMotion, groundUntil = 0;
+  function planGroundMotion(distance) {
+    const tile = 128;
+    const pixelsPerBeat = height * travelScale * layout.beatSpacing;
+    const atBeat = distance * height * travelScale - (run.cue - run.beats) * pixelsPerBeat;
+    let phase = ((atBeat % tile) + tile) % tile;
+    let elapsed = 0;
+    const frames = [];
+    function point(ms, x) {
+      frames.push({ offset: ms, transform: `translateX(${-x}px)` });
+    }
+    point(0, phase);
+    for (let ahead = 0; ahead < 32; ahead++) {
+      const duration = ahead === 0 ? run.beatMs : 60000 / GameRules.bpmAt(run.startingScore + run.beats + ahead);
+      // The texture repeats every tile. Both transforms at a wrap show identical pixels.
+      for (let edge = tile - phase; edge <= pixelsPerBeat; edge += tile) {
+        const crossing = elapsed + duration * edge / pixelsPerBeat;
+        point(crossing, tile);
+        point(crossing, 0);
+      }
+      phase = (phase + pixelsPerBeat) % tile;
+      elapsed += duration;
+      point(elapsed, phase);
+    }
+    for (const frame of frames) frame.offset /= elapsed;
+    groundMotion?.cancel();
+    groundMotion = groundStrip.animate(frames, { duration: elapsed, fill: 'both' });
+    groundMotion.startTime = run.startedAt;
+    groundUntil = run.startedAt + elapsed;
+  }
   function hideGroundStrip() {
     if (!groundMotion) return;
     groundMotion.cancel();
@@ -13,7 +42,7 @@ const Platformer = (() => {
   }
   function showGroundStrip(now, distance) {
     if (!testCssGround) return false;
-    if (!run || run.pi || fall || now < run.startedAt ||
+    if (!run || run.pi || fall || (!groundMotion && now < run.startedAt) ||
         (run.beats === 1 && now < run.startedAt + run.rampBeats * run.beatMs)) {
       hideGroundStrip();
       return false;
@@ -35,19 +64,10 @@ const Platformer = (() => {
         canvas.before(groundStrip);
       }
     }
-    if (!groundMotion) {
+    if (!groundMotion || now >= groundUntil) {
       groundStrip.hidden = false;
-      groundMotion = groundStrip.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-128px)' }],
-        { duration: 1000, iterations: Infinity });
-      groundBeat = undefined;
-    }
-    if (groundBeat !== run.startedAt) {
-      const pixelsPerUnit = height * travelScale;
-      const phase = ((distance * pixelsPerUnit % 128) + 128) % 128;
-      groundMotion.playbackRate = 1000 * pixelsPerUnit * layout.beatSpacing / (128 * run.beatMs);
-      groundMotion.startTime = now - phase * 1000 / (128 * groundMotion.playbackRate);
       groundStrip.style.top = (100 * (1 - layout['ground-line'])) + '%';
-      groundBeat = run.startedAt;
+      planGroundMotion(distance);
     }
     return true;
   }
@@ -124,7 +144,7 @@ const Platformer = (() => {
   });
 
   function resize() {
-    groundBeat = undefined;
+    groundUntil = 0;
     const bounds = canvas.getBoundingClientRect();
     ({ width, height } = bounds);
     if (!width || !height || !context) return;
@@ -794,7 +814,8 @@ const Platformer = (() => {
         frame = null;
       }
     },
-    startRun(startedAt, nextBeat, resumeBeat, followingBeatMs = nextBeat - startedAt) {
+    startRun(startedAt, nextBeat, resumeBeat, followingBeatMs = nextBeat - startedAt, startingScore = 0) {
+      hideGroundStrip();
       advanceScene(startedAt);
       sceneInputs.length = 0;
       entranceAt = undefined;
@@ -812,7 +833,7 @@ const Platformer = (() => {
       planCoins.reset();
       beatOrigin = groundDistance - position * layout.beatSpacing;
       cameraNudge = 0;
-      run = { beats: firstBeat, startedAt, beatMs, followingBeatMs, rampBeats, cue: position, position,
+      run = { beats: firstBeat, startedAt, beatMs, followingBeatMs, startingScore, rampBeats, cue: position, position,
         confirmedCue: firstBeat - 1, earlyPress: 0 };
       invalidate();
     },

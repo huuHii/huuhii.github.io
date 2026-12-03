@@ -274,9 +274,9 @@
     nextBeat += 60000 / GameRules.bpmAt(startingScore + beats + 1);
     const followingBeatMs = 60000 / GameRules.bpmAt(startingScore + beats + 2);
     if (resuming) {
-      Platformer.startRun(scheduledBeat, nextBeat, beats + 1, followingBeatMs);
+      Platformer.startRun(scheduledBeat, nextBeat, beats + 1, followingBeatMs, startingScore);
     } else if (!beats) {
-      Platformer.startRun(scheduledBeat, nextBeat, undefined, followingBeatMs);
+      Platformer.startRun(scheduledBeat, nextBeat, undefined, followingBeatMs, startingScore);
       ScreenText.show('GO!', 'static');
       if (!practice) tickClock();
     } else {
