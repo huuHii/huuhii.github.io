@@ -2,6 +2,12 @@
 
 The browser game lives in [nopeustesti](nopeustesti/). Run `node serve.cjs` from the repository root to serve it locally.
 
+## Versioned mobile test links
+
+For each published gameplay, renderer, or diagnostic update, increment the numeric `?v=` on **all** local script and stylesheet URLs in [the game entry page](nopeustesti/index.html), including the lazy performance-overlay import. Keep these literal URLs versioned so the browser can preload scripts in their original order. The lobby, overlay, and hit trace read the build number from the versioned theme script. If an image, font, or sound changes under an existing filename, also version its asset references or give it a new filename.
+
+Share the new build number in the **page URL** as well, for example `/nopeustesti/?v=3&ground=compare`. This refreshes the entry HTML as well as its dependencies. Use `&perf=1` to see the loaded version during play. The page parameter is a cache key; the version displayed by the game comes from the loaded build.
+
 ## iOS touch hitch and renderer design
 
 On an iPhone 13 mini and an iPad, tapping during a Classic run visibly interrupted the ground scroll. Tapping the game display between cues could produce the same skip as hitting a lit button. The user observed the symptom in Chrome and Safari. On the iPhone, a separate side-by-side demo reproduced the distinction that matters for this renderer: a canvas strip redrawn by `requestAnimationFrame` jumped on touch while a strip moving at the same speed via a CSS transform stayed smooth. This matches an open WebKit report. The specific cause inside the browser is still unconfirmed. [WebKit bug 273336 and reproduction](https://bugs.webkit.org/show_bug.cgi?id=273336#c3)
@@ -24,4 +30,4 @@ The default game uses the canvas renderer. Open Classic with `?ground=css` to tr
 
 **Device results.** On iPhone the standalone CSS lane stayed smooth. In the first in-game prototype, the player saw the ground marks skip. That prototype rewrote the animation start time and playback rate every beat. With `?ground=compare`, the white constant-speed reference row stayed smooth inside the same scene. This establishes that an independently running transform can scroll smoothly in-game. It does not isolate the cost of each timing update.
 
-The revised strip plans 32 beats of linear transform keyframes using the game's tempo schedule and anchors the animation to the scheduled beat time. It continues through touches and ordinary beat changes without seeking or changing playback rate. Geometry changes and the end of a planned span rebuild the animation. The white row is a timing reference only. The revised accelerating strip still needs visual verification on iPhone before moving other scenery to this approach.
+The revised strip plans 32 beats of linear transform keyframes using the game's tempo schedule and anchors the animation to the scheduled beat time. It continues through touches and ordinary beat changes without seeking or changing playback rate. Geometry changes and the end of a planned span rebuild the animation. The white row is a timing reference only. In a follow-up Safari test the player reported that the revised accelerating marks also appeared smooth. The obstacles still use the canvas path.

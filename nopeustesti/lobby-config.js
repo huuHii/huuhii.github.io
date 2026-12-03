@@ -25,7 +25,7 @@ const LOBBY_UI = {
   paddingX: 8.75, // applies to both left and right
   paddingTop: 7.5,
   paddingBottom: 6,
-  version: 'v2 6.11.2026',
+  version: 'v' + new URL(document.getElementById('game-build').src).searchParams.get('v'),
   practiceHoldLabel: 'PRACTICE',
   // Items appear in array order. Set align to start, center, or end within each slot.
   top: {

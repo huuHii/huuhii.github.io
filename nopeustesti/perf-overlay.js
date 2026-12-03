@@ -61,10 +61,11 @@ export function showPerfOverlay() {
     const params = new URLSearchParams({ w: width, h: height });
     const step = lastTapSteps?.[0] ?? lastStep;
     if (step?.px > 0) params.set('speed', Math.round(step.px * 1000 / step.ms));
+    params.set('v', LOBBY_UI.version.slice(1));
     location.assign('scroll-test.html?' + params);
   };
   save.onclick = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ ...worst, recentHits, displayTaps }, null, 2)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ version: LOBBY_UI.version, ...worst, recentHits, displayTaps }, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = 'slowest-hit.json';
@@ -204,7 +205,7 @@ export function showPerfOverlay() {
         metrics += ` · long tasks ${Math.round(busyMs)} ms/s`;
       }
 
-      overlay.textContent = `Layout trace · Display taps ${displayTaps.length} · ${metrics}`;
+      overlay.textContent = `${LOBBY_UI.version} · Layout trace · Display taps ${displayTaps.length} · ${metrics}`;
       frameGaps.length = 0;
       baselineGaps.length = 0;
       windowStart = now;
