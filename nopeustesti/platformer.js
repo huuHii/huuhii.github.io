@@ -2,6 +2,43 @@
 const Platformer = (() => {
   const canvas = document.querySelector('.platformer-scene');
   const context = canvas.getContext('2d');
+  const testCssGround = new URLSearchParams(location.search).get('ground') === 'css';
+  let groundStrip, groundMotion, groundBeat;
+  function hideGroundStrip() {
+    if (!groundMotion) return;
+    groundMotion.cancel();
+    groundMotion = null;
+    groundStrip.hidden = true;
+  }
+  function showGroundStrip(now, distance) {
+    if (!testCssGround) return false;
+    if (!run || run.pi || fall || now < run.startedAt ||
+        (run.beats === 1 && now < run.startedAt + run.rampBeats * run.beatMs)) {
+      hideGroundStrip();
+      return false;
+    }
+    if (!groundStrip) {
+      groundStrip = document.createElement('div');
+      groundStrip.className = 'scrolling-ground-test';
+      groundStrip.setAttribute('aria-hidden', 'true');
+      canvas.before(groundStrip);
+    }
+    if (!groundMotion) {
+      groundStrip.hidden = false;
+      groundMotion = groundStrip.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-128px)' }],
+        { duration: 1000, iterations: Infinity });
+      groundBeat = undefined;
+    }
+    if (groundBeat !== run.startedAt) {
+      const pixelsPerUnit = height * travelScale;
+      const phase = ((distance * pixelsPerUnit % 128) + 128) % 128;
+      groundMotion.playbackRate = 1000 * pixelsPerUnit * layout.beatSpacing / (128 * run.beatMs);
+      groundMotion.startTime = now - phase * 1000 / (128 * groundMotion.playbackRate);
+      groundStrip.style.top = (100 * (1 - layout['ground-line'])) + '%';
+      groundBeat = run.startedAt;
+    }
+    return true;
+  }
   const layout = PLATFORMER_LAYOUT;
   const settings = PLATFORMER_SETTINGS;
   const playerSettings = PLAYER_ANIMATION_SETTINGS;
@@ -75,6 +112,7 @@ const Platformer = (() => {
   });
 
   function resize() {
+    groundBeat = undefined;
     const bounds = canvas.getBoundingClientRect();
     ({ width, height } = bounds);
     if (!width || !height || !context) return;
@@ -593,6 +631,7 @@ const Platformer = (() => {
     return poseAt(run.position, runnerDistance());
   }
   function endRun() {
+    hideGroundStrip();
     if (!run) return;
     advanceScene(performance.now());
     const wasPi = run.pi;
@@ -653,8 +692,10 @@ const Platformer = (() => {
       drawClouds(camera);
       if (camera.y > -layout['ground-line'] && camera.y < 1) {
         if (frameObserver) groundStart = performance.now();
-        drawGroundParticles(distance);
-        drawGround(distance, run ? gameDistance : distance);
+        if (!showGroundStrip(now, distance)) {
+          drawGroundParticles(distance);
+          drawGround(distance, run ? gameDistance : distance);
+        }
         if (frameObserver) groundEnd = performance.now();
         if (run) {
           const fallSeconds = fall ? Math.max(0, now - fall.startedAt) / 1000 : 0;

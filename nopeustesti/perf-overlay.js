@@ -50,6 +50,19 @@ export function showPerfOverlay() {
   save.textContent = 'Save hit trace';
   save.hidden = true;
   document.body.append(save);
+  const scrollTest = document.createElement('button');
+  scrollTest.className = 'perf-trace-save';
+  scrollTest.style.left = 'auto';
+  scrollTest.style.right = 'env(safe-area-inset-right, 0px)';
+  scrollTest.textContent = 'Standalone scroll test';
+  document.body.append(scrollTest);
+  scrollTest.onclick = () => {
+    const { width, height } = document.querySelector('.platformer-scene').getBoundingClientRect();
+    const params = new URLSearchParams({ w: width, h: height });
+    const step = lastTapSteps?.[0] ?? lastStep;
+    if (step?.px > 0) params.set('speed', Math.round(step.px * 1000 / step.ms));
+    location.assign('scroll-test.html?' + params);
+  };
   save.onclick = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify({ ...worst, recentHits, displayTaps }, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
@@ -242,6 +255,7 @@ export function showPerfOverlay() {
     document.removeEventListener('visibilitychange', updateVisibility);
     overlay.remove();
     save.remove();
+    scrollTest.remove();
   });
   document.addEventListener('visibilitychange', updateVisibility);
   updateVisibility();

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ground scroll test</title>
+<style>
+  :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #210c0c; }
+  body { margin: 0; min-height: 100svh; display: grid; align-content: center; justify-items: center; gap: .75rem; }
+  canvas { background: #640700; max-width: 100vw; max-height: 65svh; }
+  p { margin: 0; max-width: 34em; padding: 0 1rem; text-align: center; }
+  button { padding: .6rem 1rem; }
+</style>
+<canvas aria-label="Scrolling ground"></canvas>
+<p id="status">Watch without touching for three seconds.</p>
+<button hidden>Save scroll trace</button>
+<script type="module">
+  const canvas = document.querySelector('canvas');
+  const ctx = canvas.getContext('2d');
+  const status = document.querySelector('#status');
+  const save = document.querySelector('button');
+  const query = new URLSearchParams(location.search);
+  function dimension(name, fallback) {
+    const value = Number(query.get(name));
+    return value > 0 && Number.isFinite(value) ? value : fallback;
+  }
+  const speed = dimension('speed', 480);
+  canvas.style.width = dimension('w', innerWidth * .9) + 'px';
+  canvas.style.height = dimension('h', Math.min(innerWidth * .9, innerHeight * .42)) + 'px';
+  const { width, height } = canvas.getBoundingClientRect();
+  canvas.width = Math.max(1, Math.round(width * devicePixelRatio));
+  canvas.height = Math.max(1, Math.round(height * devicePixelRatio));
+  ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+  ctx.fillStyle = '#ff8f7b';
+  const baseline = [], taps = [];
+  let start, previous, pending, ready = false;
+  canvas.addEventListener('pointerdown', event => {
+    if (!ready) {
+      start = previous = undefined;
+      baseline.length = 0;
+    } else if (!pending && taps.length < 12 && event.isPrimary && event.button === 0) {
+      pending = { pointerTimestampMs: event.timeStamp, handlerStartMs: performance.now(), frames: [] };
+    }
+  }, { passive: true });
+
+  function draw(now) {
+    start ??= now;
+    const offset = ((now - start) * speed / 1000) % 80;
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillRect(0, height * .7, width, 1);
+    for (let x = -offset; x < width; x += 80) {
+      ctx.fillRect(x, height * .7 - 6, 9, 6);
+      ctx.fillRect(x + 33, height * .77, 4, 1);
+    }
+    if (previous !== undefined) {
+      const gapMs = now - previous;
+      if (!ready) {
+        baseline.push(gapMs);
+        if (now - start >= 3000) {
+          ready = true;
+          status.textContent = 'Tap the moving strip 12 times, about half a second apart.';
+        }
+      } else if (pending) {
+        pending.frames.push({ frameTimestampMs: now, gapMs });
+        if (pending.frames.length === 2) {
+          taps.push(pending);
+          pending = undefined;
+        }
+      }
+    }
+    previous = now;
+    if (taps.length === 12) {
+      status.textContent = '12 taps recorded.';
+      save.hidden = false;
+    } else requestAnimationFrame(draw);
+  }
+  // Backgrounding or rotation invalidates the uninterrupted comparison.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && taps.length < 12) location.reload();
+  });
+  window.addEventListener('resize', () => {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width !== width || rect.height !== height) location.reload();
+  });
+  save.onclick = () => {
+    const trace = { userAgent: navigator.userAgent, width, height, dpr: devicePixelRatio,
+      speedPxPerSecond: speed, baselineFrameGapsMs: baseline, taps };
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(new Blob([JSON.stringify(trace, null, 2)], { type: 'application/json' }));
+    link.href = url;
+    link.download = 'scroll-trace.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  requestAnimationFrame(draw);
+</script>
+</html>

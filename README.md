@@ -1,0 +1,25 @@
+# Nopeustesti
+
+The browser game lives in [nopeustesti](nopeustesti/). Run `node serve.cjs` from the repository root to serve it locally.
+
+## iOS touch hitch and renderer design
+
+On an iPhone 13 mini and an iPad, tapping during a Classic run visibly interrupted the ground scroll. Tapping the game display between cues could produce the same skip as hitting a lit button. The user observed the symptom in Chrome and Safari. On the iPhone, a separate side-by-side demo reproduced the distinction that matters for this renderer: a canvas strip redrawn by `requestAnimationFrame` jumped on touch while a strip moving at the same speed via a CSS transform stayed smooth. This matches an open WebKit report. The specific cause inside the browser is still unconfirmed. [WebKit bug 273336 and reproduction](https://bugs.webkit.org/show_bug.cgi?id=273336#c3)
+
+### What the measurements established
+
+- **iPhone 13 mini, Chrome.** All 20 sampled correct presses showed a long frame interval followed by a short one. The median sequence was 17 ms before the touch, 31.5 ms spanning it, and 6 ms afterward. In a separate capture, ground speed held at roughly 420 CSS pixels per second throughout a 16 → 37 → 6 ms sequence. The visible jump came from drawing 15.5 pixels of travel in one step.
+- **iPad, Chrome.** The trace included 20 correct hits and 20 display taps. Neither group recorded a viewport event or game-layout pass during the sampled windows. The median duration of the two intervals around a tap was 33.5 ms in both groups. Recorded world-render callbacks took about 0–1 ms. These measurements cover JavaScript and canvas command submission; actual presentation time requires a browser or device trace.
+- **Game logic.** Paired Classic replays with identical frame times produced identical ground and obstacle coordinates with and without correct presses. Late hits can change the runner's position relative to the scenery. The gameplay camera nudge defaults to zero. A separate late-beat boundary correction was fixed, and the touch hitch also occurred in windows with no beat callback. Bypassing audio still reproduced it.
+
+### How to develop around it
+
+Keep the beat clock authoritative for scoring, obstacle crossings, runner actions, and world distance. For scenery that scrolls continuously between beats, prefer a reusable visual layer whose transform the browser can animate independently between JavaScript callbacks. Anchor its position and speed to the same beat timeline. Update the animation at tempo or geometry changes and let it run through taps. Writing a transform from JavaScript on every animation frame would still depend on the callback that arrives late.
+
+Preserve the alignment between artwork and gameplay when splitting layers. Ground details at different depths can have different projected speeds; obstacles must still cross the runner at the intended beat and draw in the correct foreground/background order. Check startup acceleration, tempo changes, resizing, and the handoff on failure before adopting a layer in the default renderer. Artificial catch-up or counter-movement would change the displayed position without addressing the delayed frame.
+
+### Current prototype and verification
+
+The default game uses the canvas renderer. Open Classic with `?ground=css` to try the experimental ground strip. It uses simplified repeating marks and a Web Animations transform on a separate element. The runner and obstacles remain on canvas, which makes the marks and obstacles useful visual references during the same tap. The opening acceleration, fall, and Pi mode use the canvas path. [World renderer](nopeustesti/platformer.js) · [Ground strip styles](nopeustesti/style.css)
+
+**Pending device check:** compare default Classic and `?ground=css` on the same iPhone. Record whether the experimental ground marks stay smooth on touch and whether canvas obstacles still skip. The standalone CSS lane passed the user's iPhone test. The in-game prototype passed a desktop Chrome test through 12 correct hits and increasing tempo; its iPhone result is pending. Keep those results distinct when deciding whether to migrate more scenery. For timing data, `?perf=1` enables **Save hit trace**. Record device and browser alongside each export. [Performance recorder](nopeustesti/perf-overlay.js)
