@@ -19,26 +19,55 @@ export function showPerfOverlay() {
   };
   let worldTime, worldPosition, lastStep, tapSteps, lastTapSteps;
   const hitGaps = [];
-  let scoreBefore, downAt, lastHandlerMs;
+  let scoreBefore, downAt, lastHandlerMs, hit, worst;
+  const recentBeats = [];
+  function recordBeat(beat) {
+    recentBeats.push(beat);
+    if (recentBeats.length > 8) recentBeats.shift();
+  }
+  const save = document.createElement('button');
+  save.type = 'button';
+  save.className = 'perf-trace-save';
+  save.textContent = 'Save slowest hit';
+  save.hidden = true;
+  document.body.append(save);
+  save.onclick = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(worst, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'slowest-hit.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
   function finishPress() {
     if (scoreBefore === undefined) return;
     if (GameSession.phase === 'playing' && GameSession.score > scoreBefore) {
       lastHandlerMs = performance.now() - downAt;
+      hit = { score: GameSession.score, inputStartMs: downAt, handlerMs: lastHandlerMs };
     } else tapSteps = undefined;
     scoreBefore = undefined;
   }
-  function recordWorld(now, position) {
+  function recordWorld(now, position, renderStartMs, groundStartMs, groundEndMs, renderEndMs) {
     if (position === null) {
       worldTime = worldPosition = lastStep = tapSteps = undefined;
       return;
     }
     if (worldTime !== undefined && now > worldTime) {
-      const step = { px: position - worldPosition, ms: now - worldTime };
+      const step = { px: position - worldPosition, ms: now - worldTime, frameTimestampMs: now,
+        renderStartMs, groundStartMs, groundEndMs, renderEndMs };
       if (tapSteps) {
         tapSteps.push(step);
         if (tapSteps.length === 3) {
           lastTapSteps = tapSteps;
-          hitGaps.push(Math.max(tapSteps[1].ms, tapSteps[2].ms));
+          const gapMs = Math.max(tapSteps[1].ms, tapSteps[2].ms);
+          hitGaps.push(gapMs);
+          if (!worst || gapMs > worst.gapMs) {
+            worst = { ...hit, gapMs, frames: tapSteps,
+              beats: recentBeats.filter(beat => beat.endMs >= tapSteps[0].frameTimestampMs - tapSteps[0].ms) };
+            save.hidden = false;
+          }
           if (hitGaps.length > 20) hitGaps.shift();
           tapSteps = undefined;
         }
@@ -129,6 +158,8 @@ export function showPerfOverlay() {
     if (document.hidden) {
       cancelAnimationFrame(frame);
       Platformer.setFrameObserver(null);
+      GameSession.setBeatObserver(null);
+      recentBeats.length = 0;
       worldTime = worldPosition = lastStep = tapSteps = lastTapSteps = undefined;
       scoreBefore = undefined;
       hitGaps.length = 0;
@@ -144,6 +175,7 @@ export function showPerfOverlay() {
 
     overlay.textContent = 'Sampling performance…';
     Platformer.setFrameObserver(recordWorld);
+    GameSession.setBeatObserver(recordBeat);
     taskObserver?.observe({ type: 'longtask' });
     frame = requestAnimationFrame(sample);
   }
@@ -151,11 +183,13 @@ export function showPerfOverlay() {
   overlay.addEventListener('click', () => {
     cancelAnimationFrame(frame);
     Platformer.setFrameObserver(null);
+    GameSession.setBeatObserver(null);
     taskObserver?.disconnect();
     for (const type of Object.keys(inputSamples)) window.removeEventListener(type, recordInput, true);
     window.removeEventListener('pointerdown', finishPress);
     document.removeEventListener('visibilitychange', updateVisibility);
     overlay.remove();
+    save.remove();
   });
   document.addEventListener('visibilitychange', updateVisibility);
   updateVisibility();

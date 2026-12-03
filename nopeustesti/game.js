@@ -263,10 +263,12 @@
   function planObstacleCues() {
     planColors(OBSTACLE_SETTINGS.previewBeats);
   }
+  let beatObserver;
   function beat(resuming = false) {
     if (phase !== 'playing') return;
     // maxLateBeeps excludes the current beep: 0 requires clearing each before the next.
     if (queue.length > GAME_RULES.maxLateBeeps) { fail(); return; }
+    const started = beatObserver && performance.now();
     bpm = GameRules.bpmAt(startingScore + beats);
     const scheduledBeat = nextBeat;
     nextBeat += 60000 / GameRules.bpmAt(startingScore + beats + 1);
@@ -293,6 +295,7 @@
       if (performance.now() - nextBeat > 60000 / bpm) fail();
       else beat();
     }, Math.max(0, nextBeat - performance.now()));
+    beatObserver?.({ scheduledMs: scheduledBeat, startMs: started, endMs: performance.now() });
   }
   function start(isPractice, selectedScore = 0) {
     if (window.GameSession.blocksMenu || GameMenu.blocksInput ||
@@ -396,6 +399,7 @@
     }
   });
   window.GameSession = {
+    setBeatObserver(observer) { beatObserver = observer; },
     get phase() { return phase; },
     get blocksMenu() { return phase !== 'idle' && phase !== 'practice-result'; },
     get score() { return score; },

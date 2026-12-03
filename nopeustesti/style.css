@@ -451,3 +451,4 @@ body::before, .startup-splash {
 .run-results[data-pi] .run-results-ticker { --scroll-mask:none; }
 .run-results[data-pi] .run-results-copy { padding:0; justify-content:center; flex:1; }
 .run-results[data-pi] .run-results-copy[aria-hidden] { display:none; }
+.perf-trace-save:not([hidden]) { position:fixed; z-index:11; top:env(safe-area-inset-top, 0px); left:env(safe-area-inset-left, 0px); padding:5px 8px; background:#171717; color:white; border:0; font:12px/1.4 system-ui; }

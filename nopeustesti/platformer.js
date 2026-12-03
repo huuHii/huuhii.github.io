@@ -634,6 +634,7 @@ const Platformer = (() => {
     }
   }
   function render(now) {
+    const started = frameObserver && performance.now();
     frame = null;
     MenuCamera.update(now);
     if (context && width && height) {
@@ -643,14 +644,15 @@ const Platformer = (() => {
       const cameraScale = width / (height * scaleAt(centerDepth));
       const gameDistance = groundDistance - cameraNudge * cameraScale;
       const distance = gameDistance + camera.x * cameraScale;
-      // Horizontal scroll at the ground line, in CSS pixels, for the performance overlay.
-      frameObserver?.(now, run ? distance * height * travelScale : null);
+      let groundStart, groundEnd;
       context.save();
       context.translate(0, -Math.round(camera.y * canvas.height) * height / canvas.height);
       drawClouds(camera);
       if (camera.y > -layout['ground-line'] && camera.y < 1) {
+        if (frameObserver) groundStart = performance.now();
         drawGroundParticles(distance);
         drawGround(distance, run ? gameDistance : distance);
+        if (frameObserver) groundEnd = performance.now();
         if (run) {
           const fallSeconds = fall ? Math.max(0, now - fall.startedAt) / 1000 : 0;
           const obstacleOpacity = fall && settings.obstacleFadeSeconds > 0 ?
@@ -689,6 +691,8 @@ const Platformer = (() => {
         }
       }
       context.restore();
+      frameObserver?.(now, run ? distance * height * travelScale : null,
+        started, groundStart, groundEnd, performance.now());
     }
     if (run || MenuCamera.moving || (!MenuCamera.reducedMotion && MenuCamera.position.y < 1)) invalidate();
   }
