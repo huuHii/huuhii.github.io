@@ -24,6 +24,22 @@ export function showPerfOverlay() {
   let displayTap;
   let scoreBefore, downAt, pointerTimestampMs, lastHandlerMs, hit, worst;
   const recentBeats = [];
+  const layoutEvents = [];
+  function recordLayout(type, startMs, endMs) {
+    layoutEvents.push({ type, startMs, endMs });
+    if (layoutEvents.length > 128) layoutEvents.shift();
+  }
+  function recordViewport(event) {
+    const now = performance.now();
+    recordLayout((event.currentTarget === window ? 'window.' : 'visualViewport.') + event.type, now, now);
+  }
+  const viewportEvents = [[window, 'resize'], [window, 'focus'],
+    [window.visualViewport, 'scroll'], [window.visualViewport, 'resize']];
+  for (const [target, type] of viewportEvents) target?.addEventListener(type, recordViewport, { passive: true });
+  function layoutDuring(frames) {
+    const since = frames[0].frameTimestampMs - frames[0].ms;
+    return layoutEvents.filter(event => event.endMs >= since && event.startMs <= frames[2].renderEndMs);
+  }
   function recordBeat(beat) {
     recentBeats.push(beat);
     if (recentBeats.length > 8) recentBeats.shift();
@@ -66,6 +82,7 @@ export function showPerfOverlay() {
         displayTap.frames.push(step);
         if (displayTap.frames.length === 3) {
           displayTap.gapMs = Math.max(displayTap.frames[1].ms, step.ms);
+          displayTap.layoutEvents = layoutDuring(displayTap.frames);
           displayTaps.push(displayTap);
           if (displayTaps.length > 20) displayTaps.shift();
           displayTap = undefined;
@@ -77,7 +94,7 @@ export function showPerfOverlay() {
           lastTapSteps = tapSteps;
           const gapMs = Math.max(tapSteps[1].ms, tapSteps[2].ms);
           hitGaps.push(gapMs);
-          const sample = { ...hit, gapMs, frames: tapSteps,
+          const sample = { ...hit, gapMs, frames: tapSteps, layoutEvents: layoutDuring(tapSteps),
             beats: recentBeats.filter(beat => beat.endMs >= tapSteps[0].frameTimestampMs - tapSteps[0].ms) };
           recentHits.push(sample);
           if (recentHits.length > 20) recentHits.shift();
@@ -174,7 +191,7 @@ export function showPerfOverlay() {
         metrics += ` · long tasks ${Math.round(busyMs)} ms/s`;
       }
 
-      overlay.textContent = metrics + ` · display taps ${displayTaps.length}`;
+      overlay.textContent = `Layout trace · Display taps ${displayTaps.length} · ${metrics}`;
       frameGaps.length = 0;
       baselineGaps.length = 0;
       windowStart = now;
@@ -189,6 +206,8 @@ export function showPerfOverlay() {
       Platformer.setFrameObserver(null);
       GameSession.setBeatObserver(null);
       recentBeats.length = 0;
+      layoutEvents.length = 0;
+      setLayoutObserver(null);
       displayTap = undefined;
       worldTime = worldPosition = lastStep = tapSteps = lastTapSteps = undefined;
       scoreBefore = undefined;
@@ -205,12 +224,15 @@ export function showPerfOverlay() {
 
     overlay.textContent = 'Sampling performance…';
     Platformer.setFrameObserver(recordWorld);
+    setLayoutObserver(recordLayout);
     GameSession.setBeatObserver(recordBeat);
     taskObserver?.observe({ type: 'longtask' });
     frame = requestAnimationFrame(sample);
   }
 
   overlay.addEventListener('click', () => {
+    setLayoutObserver(null);
+    for (const [target, type] of viewportEvents) target?.removeEventListener(type, recordViewport);
     cancelAnimationFrame(frame);
     Platformer.setFrameObserver(null);
     GameSession.setBeatObserver(null);

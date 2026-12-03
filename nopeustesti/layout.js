@@ -218,6 +218,8 @@ const shellRim = document.querySelector('.shell-rim');
 const pad = document.querySelector('.button-pad');
 let rim;
 let layoutFrame = 0;
+let layoutObserver;
+function setLayoutObserver(observer) { layoutObserver = observer; }
 let settleTimers = [];
 let lastViewport = [];
 let lastDisplay = [];
@@ -229,6 +231,11 @@ function update() {
 }
 function applyLayout() {
   layoutFrame = 0;
+  const started = layoutObserver && performance.now();
+  fitLayout();
+  layoutObserver?.('layout', started, performance.now());
+}
+function fitLayout() {
   if (document.hidden) return;
   // Choose the mode and dimensions in the same frame after rotation.
   const viewport = window.visualViewport;
