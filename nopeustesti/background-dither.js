@@ -17,17 +17,18 @@
   tile.width = cells * size;
   const context = tile.getContext('2d');
   if (!context) return;
+  const shell = document.querySelector('.corner-bolts');
 
   let previousHeight;
   let previousScale;
   function draw() {
-    const bodyHeight = document.body.clientHeight;
+    const shellHeight = shell.clientHeight;
     // Keep individual dots at least one device pixel wide.
     const scale = Math.max(handheldArtworkScale(), 1 / (size * window.devicePixelRatio));
-    if (!bodyHeight || (bodyHeight === previousHeight && scale === previousScale)) return;
-    previousHeight = bodyHeight;
+    if (!shellHeight || (shellHeight === previousHeight && scale === previousScale)) return;
+    previousHeight = shellHeight;
     previousScale = scale;
-    const height = Math.round(bodyHeight / scale);
+    const height = Math.round(shellHeight / scale);
     tile.height = height;
     context.fillStyle = topColor;
     context.fillRect(0, 0, tile.width, height);
@@ -53,10 +54,10 @@
     }
     const style = document.documentElement.style;
     style.setProperty('--background-dither', `url("${tile.toDataURL()}")`);
-    style.setProperty('--background-dither-size', `${tile.width * scale}px ${bodyHeight}px`);
+    style.setProperty('--background-dither-size', `${tile.width * scale}px 100%`);
   }
 
   draw();
-  new ResizeObserver(draw).observe(document.body);
+  new ResizeObserver(draw).observe(shell);
   window.addEventListener('resize', draw);
 })();

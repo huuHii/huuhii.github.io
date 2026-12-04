@@ -216,6 +216,8 @@ const screen = document.querySelector('.score-screen');
 const housing = document.querySelector('.display-housing');
 const shellRim = document.querySelector('.shell-rim');
 const pad = document.querySelector('.button-pad');
+const landscapeViewport = matchMedia('(orientation: landscape)');
+const touchViewport = matchMedia('(pointer: coarse)');
 let rim;
 let layoutFrame = 0;
 let layoutObserver;
@@ -237,7 +239,7 @@ function applyLayout() {
 }
 function fitLayout() {
   if (document.hidden) return;
-  // Choose the mode and dimensions in the same frame after rotation.
+  // Match the CSS and lobby orientation. Safe-area insets only constrain placement.
   const viewport = window.visualViewport;
   const viewportSize = [viewport?.width || innerWidth, viewport?.height || innerHeight,
     viewport?.offsetLeft || 0, viewport?.offsetTop || 0];
@@ -249,13 +251,16 @@ function fitLayout() {
   lastViewport = viewportSize;
   const stageRect = stage.getBoundingClientRect();
   if (stageRect.width <= 0 || stageRect.height <= 0) return;
-  const mode = stageRect.width > stageRect.height ? 'landscape' : 'portrait';
+  const mode = landscapeViewport.matches ? 'landscape' : 'portrait';
   root.dataset.orientation = mode;
   const shellBounds = shellRim.getBoundingClientRect();
   const artworkScale = handheldArtworkScale();
-  if (shellBounds.width !== lastShell[0] || shellBounds.height !== lastShell[1] || artworkScale !== lastShell[2]) {
-    rim = fitOuterBorder(shellBounds.width, shellBounds.height, artworkScale);
-    lastShell = [shellBounds.width, shellBounds.height, artworkScale];
+  if (shellBounds.width <= 0 || shellBounds.height <= 0) return;
+  const touchRadius = touchViewport.matches ? PIXEL_HANDHELD_CONFIG.outerBorder.touchRadius : 0;
+  if (shellBounds.width !== lastShell[0] || shellBounds.height !== lastShell[1] ||
+      artworkScale !== lastShell[2] || touchRadius !== lastShell[3]) {
+    rim = fitOuterBorder(shellBounds.width, shellBounds.height, artworkScale, touchRadius);
+    lastShell = [shellBounds.width, shellBounds.height, artworkScale, touchRadius];
   }
   const buttons = Array.from(pad.children).filter(button => !button.hidden);
   if (!buttons.length) return;
@@ -315,6 +320,8 @@ function settleLayout() {
   settleTimers = [100, 300, 700, 1500].map(delay => setTimeout(update, delay));
 }
 addEventListener('resize', settleLayout);
+landscapeViewport.addEventListener('change', settleLayout);
+touchViewport.addEventListener('change', settleLayout);
 addEventListener('orientationchange', settleLayout);
 window.screen.orientation?.addEventListener('change', settleLayout);
 window.visualViewport?.addEventListener('resize', settleLayout);

@@ -24,6 +24,7 @@ const PIXEL_HANDHELD_CONFIG = {
   outerBorder: {
     outsideColor: GAME_THEME.handheldBg,
     pixelSize: 2, radius: 25,
+    touchRadius: 44, // CSS pixels, based on the iPhone 13 mini.
     stripes: [
       { width: 2, color: GAME_THEME.handheldBg, shade: '#552131' },
       { width: 3, color: '#f6865d', shade: '#a8393e', dither: '#cc5348' },

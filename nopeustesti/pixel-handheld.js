@@ -1,10 +1,5 @@
-// Generate one stamp, then tile its edges directly onto each visible frame.
-function createPixelFrame(element, config) {
-  const bands = config.stripes.flatMap(stripe => Array(Math.max(0, Math.round(stripe.width))).fill(stripe));
-  const radius = Math.max(0, Math.round(config.radius));
-  const corner = Math.max(1, radius, bands.length);
+function drawFrameStamp(side, radius, bands, outsideColor) {
   const stamp = document.createElement('canvas');
-  const side = corner * 2 + 4;
   stamp.width = stamp.height = side;
   const brush = stamp.getContext('2d');
   for (let y = 0; y < side; y++) {
@@ -16,8 +11,8 @@ function createPixelFrame(element, config) {
         depth = Math.floor(radius - Math.hypot(radius - dx - .5, radius - dy - .5));
       }
       const stripe = bands[depth];
-      if (depth < 0 && config.outsideColor) {
-        brush.fillStyle = config.outsideColor;
+      if (depth < 0 && outsideColor) {
+        brush.fillStyle = outsideColor;
         brush.fillRect(x, y, 1, 1);
       }
       if (!stripe) continue;
@@ -27,16 +22,33 @@ function createPixelFrame(element, config) {
       brush.fillRect(x, y, 1, 1);
     }
   }
+  return stamp;
+}
+
+// Reuse the stamp while the artwork radius is the same and tile its edges.
+function createPixelFrame(element, config) {
+  const bands = config.stripes.flatMap(stripe => Array(Math.max(0, Math.round(stripe.width))).fill(stripe));
+  const baseRadius = Math.max(0, Math.round(config.radius));
+  const baseSide = 2 * Math.max(1, baseRadius, bands.length) + 4;
   const ctx = element.getContext('2d');
+  let stamp;
+  let stampRadius;
   function pixelAt(shortSide, artworkScale) {
     const scale = Math.min(1, shortSide / 270);
     const preferred = Math.max(1, Math.round(config.pixelSize * scale));
-    return Math.min(preferred * artworkScale, shortSide / side);
+    return Math.min(preferred * artworkScale, shortSide / baseSide);
   }
-  function fit(width, height, artworkScale) {
+  function fit(width, height, artworkScale, minimumRadius = 0) {
     const pixel = pixelAt(Math.min(width, height), artworkScale);
     const w = Math.round(width / pixel);
     const h = Math.round(height / pixel);
+    const radius = Math.max(baseRadius, Math.min(Math.round(minimumRadius / pixel), Math.floor((Math.min(w, h) - 4) / 2)));
+    const corner = Math.max(1, radius, bands.length);
+    const side = 2 * corner + 4;
+    if (radius !== stampRadius) {
+      stamp = drawFrameStamp(side, radius, bands, config.outsideColor);
+      stampRadius = radius;
+    }
     element.width = w;
     element.height = h;
     for (const x of [0, w - corner]) {
