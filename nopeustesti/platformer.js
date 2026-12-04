@@ -30,46 +30,50 @@ const Platformer = (() => {
     point(0, phase);
     for (let ahead = 0; ahead < 32; ahead++) {
       const duration = ahead === 0 ? run.beatMs : 60000 / GameRules.bpmAt(run.startingScore + run.beats + ahead);
-      // The texture repeats every tile. Both transforms at a wrap show identical pixels.
-      for (let edge = tile - phase; edge <= pixelsPerBeat; edge += tile) {
-        const crossing = elapsed + duration * edge / pixelsPerBeat;
-        point(crossing, tile);
-        point(crossing, 0);
+      if (groundMode !== 'objects') {
+        // The diagnostic texture repeats every tile. Both transforms at a wrap show identical pixels.
+        for (let edge = tile - phase; edge <= pixelsPerBeat; edge += tile) {
+          const crossing = elapsed + duration * edge / pixelsPerBeat;
+          point(crossing, tile);
+          point(crossing, 0);
+        }
+        phase = (phase + pixelsPerBeat) % tile;
+        point(elapsed + duration, phase);
       }
-      phase = (phase + pixelsPerBeat) % tile;
       elapsed += duration;
       beats.push(elapsed);
-      point(elapsed, phase);
     }
-    for (const frame of frames) frame.offset /= elapsed;
-    groundMotion?.cancel();
-    groundMotion = groundStrip.animate(frames, { duration: elapsed, fill: 'both' });
-    groundMotion.startTime = run.startedAt;
     groundUntil = run.startedAt + elapsed;
     if (groundMode === 'objects') {
       const worldStart = beatOrigin + run.beats * layout.beatSpacing;
       sceneryPlan = { beats, elapsed, worldStart, startedAt: run.startedAt,
         cloudStart: cloudDistance - (run.cue - run.beats) * layout.beatSpacing * clouds.config.speed };
+    } else {
+      for (const frame of frames) frame.offset /= elapsed;
+      groundMotion?.cancel();
+      groundMotion = groundStrip.animate(frames, { duration: elapsed, fill: 'both' });
+      groundMotion.startTime = run.startedAt;
     }
   }
   function hideGroundStrip() {
-    if (!groundMotion) return;
-    groundMotion.cancel();
+    if (!groundStrip || groundStrip.hidden) return;
+    groundMotion?.cancel();
     groundMotion = null;
+    groundUntil = 0;
     groundStrip.hidden = true;
     clearScenery();
   }
   function showGroundStrip(now, distance) {
     if (!testCssGround) return false;
-    if (!run || run.pi || fall || (!groundMotion && now < run.startedAt) ||
+    if (!run || run.pi || fall || ((!groundStrip || groundStrip.hidden) && now < run.startedAt) ||
         (run.beats === 1 && now < run.startedAt + run.rampBeats * run.beatMs)) {
       hideGroundStrip();
       return false;
     }
     if (!groundStrip) {
-      groundStrip = document.createElement('div');
-      groundStrip.className = 'scrolling-ground-test';
-      if (groundMode === 'objects') groundStrip.classList.add('scenery-ground-line');
+      groundStrip = document.createElement(groundMode === 'objects' ? 'canvas' : 'div');
+      groundStrip.className = groundMode === 'objects' ? 'scenery-ground-line' : 'scrolling-ground-test';
+      groundStrip.hidden = true;
       groundStrip.setAttribute('aria-hidden', 'true');
       if (groundMode === 'compare') {
         const reference = document.createElement('div');
@@ -84,12 +88,34 @@ const Platformer = (() => {
         canvas.before(groundStrip);
       }
     }
-    if (!groundMotion || now >= groundUntil) {
+    if (groundStrip.hidden || now >= groundUntil) {
       groundStrip.hidden = false;
-      groundStrip.style.top = (100 * (1 - layout['ground-line'])) + '%';
+      if (groundMode === 'objects') {
+        updateGroundLine();
+      } else {
+        groundStrip.style.top = (100 * (1 - layout['ground-line'])) + '%';
+      }
       planGroundMotion(distance);
     }
     return true;
+  }
+  function updateGroundLine() {
+    if (groundStrip.dataset.geometry === sceneGeometry) return;
+    groundStrip.dataset.geometry = sceneGeometry;
+    const py = height / canvas.height;
+    const pixel = groundPixel(py);
+    const y = horizonTop(pixel, py);
+    const pad = PlatformerSprites.prepareGroundGlow(pixel)?.pad ?? 0;
+    groundStrip.width = 1;
+    groundStrip.height = Math.round(pixel / py) + 2 * pad;
+    groundStrip.style.top = `${y - pad * py}px`;
+    groundStrip.style.height = `${groundStrip.height * py}px`;
+    const brush = groundStrip.getContext('2d');
+    brush.scale(1, 1 / py);
+    brush.fillStyle = GAME_THEME.ledColor;
+    PlatformerSprites.drawGroundGlow(brush, 1, pad * py, pixel);
+    brush.fillRect(0, pad * py, 1, pixel);
+    groundStrip.style.opacity = settings.groundLineOpacity;
   }
   const layout = PLATFORMER_LAYOUT;
   const settings = PLATFORMER_SETTINGS;
@@ -334,6 +360,9 @@ const Platformer = (() => {
   function groundPixel(py) {
     return Math.max(1, Math.round(settings.groundLineWidth / py)) * py;
   }
+  function horizonTop(pixel, py) {
+    return Math.round((projectY(layout['ground-line']) - pixel / 2) / py) * py;
+  }
   function bumpWidth(sprite, pixel, px) {
     return Math.round(sprite.image.naturalWidth * pixel / px) * px;
   }
@@ -494,7 +523,7 @@ const Platformer = (() => {
     const px = width / canvas.width;
     const py = height / canvas.height;
     const pixel = groundPixel(py);
-    const y = Math.round((projectY(horizon) - pixel / 2) / py) * py;
+    const y = horizonTop(pixel, py);
     const origin = sceneryPlan.worldStart;
     updateTrack(bumps, distance - halfSpan - .5, distance + halfSpan + .5);
     for (const bump of bumps.items) {
@@ -602,21 +631,23 @@ const Platformer = (() => {
 
     const bottom = canvas.height - rows;
     context.globalAlpha = opacity;
-    const glow = GRAPHICS_CONFIG.glowEnabled;
-    if (!glow) context.fillStyle = GAME_THEME.ledColor;
+    context.fillStyle = GAME_THEME.ledColor;
     for (const { x, fraction, size } of particles.items) {
       const column = Math.round(projectX(x - distance, fraction * horizon) / px);
       if (column * px < -length[1] || column * px > width) continue;
       const row = Math.round(bottom - fraction * (bottom - top));
       const columns = Math.max(1, Math.round(size / px));
-      if (glow) {
-        const { texture, pad } = PlatformerSprites.prepareParticle(columns, rows);
-        context.drawImage(texture, (column - pad) * px, (row - pad) * py, texture.width * px, texture.height * py);
-      } else {
-        context.fillRect(column * px, row * py, columns * px, rows * py);
-      }
+      paintParticle(context, column, row, columns, rows, px, py);
     }
     context.globalAlpha = 1;
+  }
+  function paintParticle(brush, column, row, columns, rows, px, py) {
+    if (GRAPHICS_CONFIG.glowEnabled) {
+      const { texture, pad } = PlatformerSprites.prepareParticle(columns, rows);
+      brush.drawImage(texture, (column - pad) * px, (row - pad) * py, texture.width * px, texture.height * py);
+    } else {
+      brush.fillRect(column * px, row * py, columns * px, rows * py);
+    }
   }
   function drawBeatLines(beatDistance) {
     const horizon = layout['ground-line'];
@@ -651,12 +682,11 @@ const Platformer = (() => {
   }
   function paintHorizon(brush, distance, left, right) {
     const horizon = layout['ground-line'];
-    const horizonY = projectY(horizon);
     // Align the line and the bottom row of each bump to the same backing pixels.
     const px = width / canvas.width;
     const py = height / canvas.height;
     const pixel = groundPixel(py);
-    const y = Math.round((horizonY - pixel / 2) / py) * py;
+    const y = horizonTop(pixel, py);
     brush.save();
     brush.translate(-left, 0);
     brush.fillStyle = GAME_THEME.ledColor;
@@ -971,25 +1001,25 @@ const Platformer = (() => {
     const horizon = layout['ground-line'];
     const unit = height * travelScale;
     const halfSpan = width / (2 * unit);
-    const glowMargin = GRAPHICS_CONFIG.glowEnabled ? height * .1 : 0;
+    const glowMargin = PlatformerSprites.glowMargin;
     const cameraScale = width / (height * scaleAt(centerDepth));
     const frames = cameraFrames.map(({ offset, x, y }) => ({
       offset, x, y, ground: groundAt(offset) + x * cameraScale,
       cloud: cloudAt(offset) + x * MENU_TRANSITIONS.skyParallax * width / unit
     }));
 
-    // Paint scenery that shares a projected speed once, with enough artwork to
-    // cover the camera's entire path. The browser only moves these textures.
-    function plate(travel, top, bottom, paint) {
+    // Paint enough scenery to cover the camera's path. The browser moves the textures.
+    function plate(travel, top, bottom, paint, spreadPerPixel = 0, depthOrigin = top) {
       const origin = travel[0];
       const shifts = travel.map(distance => (distance - origin) * unit);
-      const left = Math.floor(Math.min(...shifts) / px) * px;
-      const right = Math.ceil((width + Math.max(...shifts)) / px) * px;
+      const maxSpread = 1 + spreadPerPixel * (bottom - depthOrigin);
+      const left = Math.floor(Math.min(...shifts) * maxSpread / px) * px;
+      const right = Math.ceil((width + Math.max(...shifts) * maxSpread) / px) * px;
       top = Math.floor(top / py) * py;
       const image = document.createElement('canvas');
       image.width = Math.round((right - left) / px);
       image.height = Math.ceil((bottom - top) / py);
-      Object.assign(image.style, { left: `${left}px`, top: `${top}px`,
+      Object.assign(image.style, { left: `${left}px`, top: `${top}px`, transformOrigin: '0 0',
         width: `${image.width * px}px`, height: `${image.height * py}px` });
       const brush = image.getContext('2d');
       if (!brush) return;
@@ -997,7 +1027,12 @@ const Platformer = (() => {
       brush.imageSmoothingEnabled = false;
       paint(brush, origin, left, right);
       world.append(image);
-      animate(image, frames.map(({ offset }, index) => ({ offset, transform: `translateX(${-shifts[index]}px)` })));
+      animate(image, frames.map(({ offset }, index) => {
+        const shift = -shifts[index];
+        const shear = shift * spreadPerPixel;
+        const x = shift + shear * (top - depthOrigin);
+        return { offset, transform: `matrix(1, 0, ${shear}, 1, ${x}, 0)` };
+      }));
     }
 
     const firstBand = Math.floor(Math.min(...frames.map(({ y }) => y)));
@@ -1007,10 +1042,10 @@ const Platformer = (() => {
       updateTrack(clouds, Math.min(...cloudTravel) - halfSpan - .5, Math.max(...cloudTravel) + halfSpan + .5);
       const { opacity, fromBottom: [low, high] } = clouds.config;
       const maxSize = clouds.config.size[1] * height * objectScale;
-      plate(cloudTravel, projectY(high) + firstBand * height - maxSize - glowMargin,
-        projectY(low) + lastBand * height + glowMargin, (brush, origin) => {
-        brush.globalAlpha = opacity;
-        for (let band = firstBand; band <= lastBand; band++) {
+      for (let band = firstBand; band <= lastBand; band++) {
+        plate(cloudTravel, projectY(high) + band * height - maxSize - glowMargin,
+          projectY(low) + band * height + glowMargin, (brush, origin) => {
+          brush.globalAlpha = opacity;
           for (const cloud of clouds.items) {
             if (!cloud.sprite?.width) continue;
             const size = cloud.size * height * objectScale;
@@ -1018,8 +1053,8 @@ const Platformer = (() => {
             drawSprite(brush, cloud, projectX(cloud.x - origin, horizon),
               projectY(depth) + band * height - size, spriteWidth(cloud.sprite, size), size);
           }
-        }
-      });
+        });
+      }
     }
     if (!frames.some(({ y }) => y > -horizon && y < 1)) return;
 
@@ -1032,15 +1067,17 @@ const Platformer = (() => {
     if (rows > 0 && GROUND_PARTICLES.opacity > 0 && GROUND_PARTICLES.spawnChance > 0) {
       updateTrack(particles, left - .15, right + .15);
       const bottom = canvas.height - rows;
-      for (const { x, fraction, size } of particles.items) {
-        const element = document.createElement('div');
-        element.style.top = `${Math.round(bottom - fraction * (bottom - top)) * py}px`;
-        element.append(particleArt(Math.max(1, Math.round(size / px)), rows, px, py));
-        world.append(element);
-        animate(element, frames.map(({ offset, ground }) => ({
-          offset, transform: `translateX(${projectX(x - ground, fraction * horizon)}px)`
-        })));
-      }
+      // Ground projection is linear with depth, so one shear gives each row its own scroll speed.
+      const spreadPerPixel = bottom > top ? perspectiveSpread / ((bottom - top) * py) : 0;
+      plate(groundTravel, top * py - glowMargin, height + glowMargin, (brush, origin) => {
+        brush.globalAlpha = GROUND_PARTICLES.opacity;
+        brush.fillStyle = GAME_THEME.ledColor;
+        for (const { x, fraction, size } of particles.items) {
+          const column = Math.round(projectX(x - origin, fraction * horizon) / px);
+          const row = Math.round(bottom - fraction * (bottom - top));
+          paintParticle(brush, column, row, Math.max(1, Math.round(size / px)), rows, px, py);
+        }
+      }, spreadPerPixel, top * py);
     }
     if (beatLineStamp) addMenuBeatLines(world, animate, frames, left, right, horizonY);
     updateTrack(bumps, left - .5, right);

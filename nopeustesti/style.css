@@ -72,7 +72,7 @@ body::before, .startup-splash {
 .platformer-scene { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .platformer-scene[hidden] { display:block; visibility:hidden; }
 .crt-scene, .crt-hud { position:absolute; inset:0; pointer-events:none; }
-.crt-scene:not(:has(canvas[hidden])), .crt-hud { filter:var(--crt-curvature, none); }
+.crt-scene:not(:has(.platformer-scene[hidden])), .crt-hud { filter:var(--crt-curvature, none); }
 .crt-hud { z-index:2; }
 /* Clip the camera's moving content before it reaches the stationary CRT filter. */
 /* HUD cqh units use a width-limited height; camera pages still fill the glass. */
@@ -477,8 +477,7 @@ body::before, .startup-splash {
   animation:ground-reference-scroll 300ms linear infinite;
 }
 @keyframes ground-reference-scroll { to { transform:translateX(-128px); } }
-.scrolling-ground-test.scenery-ground-line { background:none; }
-.scenery-ground-line::before { content:none; }
+.scenery-ground-line { position:absolute; left:0; width:100%; pointer-events:none; }
 .crt-scene:has(.scenery-ground-line:not([hidden])) { z-index:0; }
 .scenery-ground-line ~ .platformer-scene { z-index:2; }
 .composited-scenery { position:absolute; left:0; pointer-events:none; will-change:transform; }

@@ -2,6 +2,7 @@ const PlatformerSprites = (() => {
   let pixelRatio = 1;
   const sampleOpacity = ledSampleOpacity(GAME_THEME.iconGlow);
   let glowBlur = 0; // Backing-store pixels, including the display scale and pixel ratio.
+  let glowDisplayScale = 1;
   let glowOffsets = [];
   let glowPadding = 0;
   let groundGlow;
@@ -62,37 +63,42 @@ const PlatformerSprites = (() => {
     return loadFrames(file, 1, onReady)[0];
   }
 
-  function drawLit(ctx, paint) {
-    if (glowPadding) {
-      ctx.save();
-      const { a, b, c, d, e, f } = ctx.getTransform();
-      const offset = 2 * (ctx.canvas.width + ctx.canvas.height);
-      // Keep the source off canvas while drawing only its shadow at the original position.
-      ctx.setTransform(a, b, c, d, e - offset, f);
-      ctx.shadowColor = GAME_THEME.iconGlow.color;
-      ctx.globalAlpha *= sampleOpacity;
-      ctx.shadowBlur = glowBlur;
-      for (const [x, y] of glowOffsets) {
-        ctx.shadowOffsetX = offset + x;
-        ctx.shadowOffsetY = y;
-        paint();
-      }
-      ctx.restore();
+  function drawHalo(ctx, paint) {
+    if (!glowPadding) return;
+    ctx.save();
+    const { a, b, c, d, e, f } = ctx.getTransform();
+    const offset = 2 * (ctx.canvas.width + ctx.canvas.height);
+    // Keep the source off canvas while drawing only its shadow at the original position.
+    ctx.setTransform(a, b, c, d, e - offset, f);
+    ctx.shadowColor = GAME_THEME.iconGlow.color;
+    ctx.globalAlpha *= sampleOpacity;
+    ctx.shadowBlur = glowBlur;
+    for (const [x, y] of glowOffsets) {
+      ctx.shadowOffsetX = offset + x;
+      ctx.shadowOffsetY = y;
+      paint();
     }
+    ctx.restore();
+  }
+
+  function drawLit(ctx, paint) {
+    drawHalo(ctx, paint);
     paint();
   }
 
   function prepareGroundGlow(pixel) {
     if (!glowPadding) return;
     const rows = Math.max(1, Math.round(pixel * pixelRatio));
-    const key = [rows, glowBlur, glowPadding].join('/');
+    // Use the design thickness for the halo even when the sharp line snaps to a whole pixel.
+    const thickness = PLATFORMER_SETTINGS.groundLineWidth * pixelRatio * glowDisplayScale;
+    const key = [rows, thickness, glowBlur, glowPadding].join('/');
     if (groundGlow?.key !== key) {
       const pad = glowPadding;
       const texture = document.createElement('canvas');
       texture.width = pad * 2 + 1;
       texture.height = pad * 2 + rows;
       const brush = texture.getContext('2d');
-      drawLit(brush, () => brush.fillRect(0, pad, texture.width, rows));
+      drawHalo(brush, () => brush.fillRect(0, pad + (rows - thickness) / 2, texture.width, thickness));
       // The sharp line is painted separately so the bumps can interrupt it.
       brush.clearRect(0, pad, texture.width, rows);
       groundGlow = { key, texture, pad };
@@ -110,7 +116,7 @@ const PlatformerSprites = (() => {
   }
 
   function prepareParticle(columns, rows) {
-    const key = [rows, glowBlur, glowPadding].join('/');
+    const key = [rows, glowDisplayScale, glowBlur, glowPadding].join('/');
     if (particleGlowKey !== key) {
       particleTextures.clear();
       particleGlowKey = key;
@@ -122,7 +128,11 @@ const PlatformerSprites = (() => {
     texture.height = rows + pad * 2;
     const brush = texture.getContext('2d');
     brush.fillStyle = GAME_THEME.ledColor;
-    drawLit(brush, () => brush.fillRect(pad, pad, columns, rows));
+    const haloWidth = columns * glowDisplayScale;
+    const haloHeight = GROUND_PARTICLES.thickness * pixelRatio * glowDisplayScale;
+    drawHalo(brush, () => brush.fillRect(pad + (columns - haloWidth) / 2, pad + (rows - haloHeight) / 2,
+      haloWidth, haloHeight));
+    brush.fillRect(pad, pad, columns, rows);
     const stamp = { texture, pad };
     particleTextures.set(columns, stamp);
     return stamp;
@@ -177,13 +187,17 @@ const PlatformerSprites = (() => {
     texture.height = h + pad * 2;
     const ctx = texture.getContext('2d');
     ctx.fillStyle = GAME_THEME.ledColor;
-    drawLit(ctx, () => ctx.fillRect(pad, pad, w, h));
+    const haloWidth = lineWidth * pixelRatio * glowDisplayScale;
+    drawHalo(ctx, () => ctx.fillRect(pad + (w - haloWidth) / 2, pad, haloWidth, h));
+    ctx.fillRect(pad, pad, w, h);
     return { texture, padding: pad / pixelRatio, width: w / pixelRatio, height: h / pixelRatio };
   }
 
   return { load, loadFrames, draw, closestStamp, prepareBeatLine, prepare, prepareGroundGlow, drawGroundGlow, prepareParticle,
+    get glowMargin() { return glowPadding / pixelRatio; },
     setDisplayScale(ratio, displayHeight) {
       pixelRatio = ratio;
+      glowDisplayScale = displayHeight / LED_REFERENCE_HEIGHT;
       if (!GRAPHICS_CONFIG.glowEnabled) {
         glowPadding = 0;
         return;

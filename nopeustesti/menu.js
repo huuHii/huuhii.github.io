@@ -369,7 +369,9 @@
     ], counter(practiceIndex, practiceSpeeds.length));
   }
 
-  function drawHomeOptions() {
+  let lobbyHighscoreLabel;
+  let lobbyHighscoreName;
+  function buildHomeOptions() {
     const directions = { runner: 'left', scores: 'up', settings: 'down', play: 'right' };
     for (const side of ['top', 'bottom']) {
       const row = lobbyControls.querySelector(`.lobby-${side}`);
@@ -379,13 +381,25 @@
       row.replaceChildren(...items.map(({ id, label, align }) => {
         const node = id === 'highscore' ? element('span', 'camera-hint') : hint(directions[id], label);
         if (id === 'highscore') {
-          const best = number.format(GameRecords.highscore);
-          node.append(icon('led-star'), element('span', '', label ? `${label} ${best}` : best));
-          node.setAttribute('aria-label', `${label || 'Highscore'} ${best}`);
+          lobbyHighscoreLabel = element('span', '');
+          lobbyHighscoreName = label;
+          node.append(icon('led-star'), lobbyHighscoreLabel);
         }
         node.style.justifySelf = align;
         return node;
       }));
+    }
+  }
+  buildHomeOptions();
+
+  function drawHomeOptions() {
+    if (lobbyHighscoreLabel) {
+      const best = number.format(GameRecords.highscore);
+      const text = lobbyHighscoreName ? `${lobbyHighscoreName} ${best}` : best;
+      if (lobbyHighscoreLabel.textContent !== text) {
+        lobbyHighscoreLabel.textContent = text;
+        lobbyHighscoreLabel.parentElement.setAttribute('aria-label', `${lobbyHighscoreName || 'Highscore'} ${best}`);
+      }
     }
     delete footer.dataset.view;
     footer.hidden = true;

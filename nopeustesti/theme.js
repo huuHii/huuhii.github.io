@@ -67,8 +67,9 @@ themeRoot.style.setProperty('--reflection-angle', `${GAME_THEME.glass.reflection
 themeRoot.style.setProperty('--led-color', GAME_THEME.ledColor);
 themeRoot.style.setProperty('--icon-glow-color', GAME_THEME.iconGlow.color);
 themeRoot.style.setProperty('--icon-glow-opacity', `${GAME_THEME.iconGlow.opacity * 100}%`);
+const LED_REFERENCE_HEIGHT = 212;
 function ledGlowAtHeight(glow, displayHeight) {
-  const scale = displayHeight / 212;
+  const scale = displayHeight / LED_REFERENCE_HEIGHT;
   return { radius: glow.radius * scale, blur: glow.blur * scale };
 }
 function ledHaloOffsets(spread) {
