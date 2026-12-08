@@ -104,7 +104,8 @@
   function renderBarItem(id, value) {
     const item = barItems.get(id);
     if (!item) return;
-    const text = [item.label, value].filter(part => part !== '' && part != null).join(' ');
+    const displayValue = id === 'coins' ? new Intl.NumberFormat().format(Number(value) || 0) : value;
+    const text = [item.label, displayValue].filter(part => part !== '' && part != null).join(' ');
     if (item.text.textContent !== text) item.text.textContent = text;
   }
   function renderFooter(result = false) {
@@ -285,9 +286,11 @@
     planColors(1);
     const color = plannedColors.shift();
     GameLights.all(false);
+    const litAt = performance.now();
     GameButtons.setLit(color, true);
     queue.push(color);
     if (cueAudio) GameAudio.tone(color);
+    Platformer.cueLit(litAt);
     beats++;
     renderFooter();
     planObstacleCues();

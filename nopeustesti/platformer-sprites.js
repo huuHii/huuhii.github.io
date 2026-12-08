@@ -1,6 +1,7 @@
 const PlatformerSprites = (() => {
   let pixelRatio = 1;
-  const sampleOpacity = ledSampleOpacity(GAME_THEME.iconGlow);
+  const frameSets = [];
+  let sampleOpacity = ledSampleOpacity(GAME_THEME.iconGlow);
   let glowBlur = 0; // Backing-store pixels, including the display scale and pixel ratio.
   let glowDisplayScale = 1;
   let glowOffsets = [];
@@ -40,6 +41,7 @@ const PlatformerSprites = (() => {
   function loadFrames(file, count, onReady) {
     const image = new Image();
     const frames = Array.from({ length: count }, () => ({ image, layers: null, stamps: [] }));
+    frameSets.push({ frames, onReady });
     const ready = new Promise(resolve => {
       image.addEventListener('error', resolve, { once: true });
       image.addEventListener('load', () => {
@@ -166,6 +168,22 @@ const PlatformerSprites = (() => {
     return best;
   }
 
+  function refreshTheme() {
+    sampleOpacity = ledSampleOpacity(GAME_THEME.iconGlow);
+    groundGlow = undefined;
+    particleGlowKey = undefined;
+    particleTextures.clear();
+    for (const { frames, onReady } of frameSets) {
+      for (const sprite of frames) {
+        if (!sprite.width) continue;
+        try { sprite.layers = makeLayers(sprite.image, sprite.left, sprite.width); }
+        catch { sprite.layers = null; }
+        sprite.stamps.length = 0;
+      }
+      onReady();
+    }
+  }
+
   function draw(ctx, sprite, x, y, width, height) {
     if (!sprite.width) return;
     const best = closestStamp(sprite, height);
@@ -193,7 +211,7 @@ const PlatformerSprites = (() => {
     return { texture, padding: pad / pixelRatio, width: w / pixelRatio, height: h / pixelRatio };
   }
 
-  return { load, loadFrames, draw, closestStamp, prepareBeatLine, prepare, prepareGroundGlow, drawGroundGlow, prepareParticle,
+  return { load, loadFrames, draw, closestStamp, prepareBeatLine, prepare, prepareGroundGlow, drawGroundGlow, prepareParticle, refreshTheme,
     get glowMargin() { return glowPadding / pixelRatio; },
     setDisplayScale(ratio, displayHeight) {
       pixelRatio = ratio;

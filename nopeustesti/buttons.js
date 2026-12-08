@@ -166,8 +166,13 @@
     pad.style.setProperty('--arrow-press-duration', `${config.pressMs}ms`);
     pad.style.setProperty('--arrow-release-duration', `${config.releaseMs}ms`);
     // Sepia gives the grayscale art a warm base hue to rotate from.
-    const tint = config.frameHue === null ? '' : `sepia(1) saturate(${config.frameSaturation}) hue-rotate(${config.frameHue - 45}deg) `;
-    pad.style.setProperty('--arrow-frame-filter', `${tint}brightness(${config.frameBrightness})`);
+    function updateFrameTheme(theme = ThemeManager.current) {
+      config.frameHue = theme.buttonFrameHue;
+      const tint = config.frameHue === null ? '' : `sepia(1) saturate(${config.frameSaturation}) hue-rotate(${config.frameHue - 45}deg) `;
+      pad.style.setProperty('--arrow-frame-filter', `${tint}brightness(${config.frameBrightness})`);
+    }
+    updateFrameTheme();
+    document.addEventListener('game-theme-change', event => updateFrameTheme(event.detail.theme));
   }
   if (!arrows) document.addEventListener('glow-change', () => {
     for (const state of states.values()) {

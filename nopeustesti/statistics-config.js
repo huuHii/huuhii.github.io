@@ -1,6 +1,6 @@
 const STATISTICS_MENU = {
   title: 'STATISTICS',
-  caption: 'STANDARD RUNS',
+  caption: '',
   rows: [
     { key: 'averageScore', label: 'AVERAGE SCORE', format: 'average' },
     { key: 'totalTaps', label: 'TOTAL TAPS' },

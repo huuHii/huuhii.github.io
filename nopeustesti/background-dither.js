@@ -1,5 +1,4 @@
 (() => {
-  const { topColor, bottomColor } = GAME_THEME.background;
   const { pixelSize, layers = 17 } = BACKGROUND_DITHER_CONFIG;
   const size = Math.max(1, Math.round(pixelSize));
   const bayer = [
@@ -21,18 +20,18 @@
 
   let previousHeight;
   let previousScale;
-  function draw() {
+  function draw(force = false) {
     const shellHeight = shell.clientHeight;
     // Keep individual dots at least one device pixel wide.
     const scale = Math.max(handheldArtworkScale(), 1 / (size * window.devicePixelRatio));
-    if (!shellHeight || (shellHeight === previousHeight && scale === previousScale)) return;
+    if (!shellHeight || (!force && shellHeight === previousHeight && scale === previousScale)) return;
     previousHeight = shellHeight;
     previousScale = scale;
     const height = Math.round(shellHeight / scale);
     tile.height = height;
-    context.fillStyle = topColor;
+    context.fillStyle = GAME_THEME.background.topColor;
     context.fillRect(0, 0, tile.width, height);
-    context.fillStyle = bottomColor;
+    context.fillStyle = GAME_THEME.background.bottomColor;
 
     const count = Math.min(height, cells - 1, Math.max(1, Math.round(layers)));
     for (let band = 0; band < count; band++) {
@@ -58,6 +57,7 @@
   }
 
   draw();
+  document.addEventListener('game-theme-change', () => draw(true));
   new ResizeObserver(draw).observe(shell);
   window.addEventListener('resize', draw);
 })();

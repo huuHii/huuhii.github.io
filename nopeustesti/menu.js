@@ -17,6 +17,7 @@
   let settingsTop = 0;
   let scoresTop = 0;
   let scoresCanScrollDown = false;
+  let themeIndex = Math.max(0, ThemeManager.themes.findIndex(theme => theme.id === ThemeManager.current.id));
   const listObservers = new Map();
 
   function fitList(id, viewport, rows, selected, update) {
@@ -135,7 +136,7 @@
     section.hidden = true;
     section.inert = true;
     section.dataset.menu = id;
-    section.setAttribute('aria-label', config.title);
+    section.setAttribute('aria-label', config.title || (id === 'characters' ? 'Choose a runner' : id));
     section.setAttribute('aria-hidden', 'true');
     MenuCamera.place(section, id);
     world.append(section);
@@ -151,6 +152,25 @@
   settingsPanel.style.setProperty('--settings-indicator-blink', `${SETTINGS_MENU.indicatorBlinkMs}ms`);
   settingsPanel.style.setProperty('--settings-description-scroll', `${SETTINGS_MENU.descriptionScrollMs}ms`);
   panel('characters', CHARACTERS_MENU);
+  panel('themes', { title: 'THEME SELECT' });
+  for (const [id, config] of [['characters', CUSTOMIZE_CONFIG.runner], ['themes', CUSTOMIZE_CONFIG.themes]]) {
+    const target = panels.get(id);
+    target.style.setProperty('--customize-padding', config.padding);
+    target.style.setProperty('--customize-coin-top', CUSTOMIZE_CONFIG.coin.top);
+    target.style.setProperty('--customize-coin-left', CUSTOMIZE_CONFIG.coin.left);
+    target.style.setProperty('--customize-coin-size', CUSTOMIZE_CONFIG.coin.fontSize);
+    target.style.setProperty('--customize-coin-icon-size', CUSTOMIZE_CONFIG.coin.iconSize);
+    target.style.setProperty('--customize-coin-gap', CUSTOMIZE_CONFIG.coin.gap);
+    target.style.setProperty('--customize-name-size', config.nameSize);
+    target.style.setProperty('--customize-nav-size', config.navSize);
+    if (config.descriptionSize) target.style.setProperty('--customize-description-size', config.descriptionSize);
+    if (config.priceSize) target.style.setProperty('--customize-price-size', config.priceSize);
+    if (config.nameTop) target.style.setProperty('--customize-name-top', config.nameTop);
+    if (config.descriptionTop) target.style.setProperty('--customize-description-top', config.descriptionTop);
+    if (config.priceTop) target.style.setProperty('--customize-price-top', config.priceTop);
+    if (config.detailSize) target.style.setProperty('--customize-detail-size', config.detailSize);
+    if (config.detailTop) target.style.setProperty('--customize-detail-top', config.detailTop);
+  }
   panel('highscores', HIGHSCORES_MENU);
   panel('statistics', STATISTICS_MENU);
   panel('practice', PRACTICE_MENU);
@@ -161,8 +181,8 @@
     const label = element('div');
     const counterAtEnd = id === 'settings' || config.caption;
     if (id !== 'settings') {
-      const captionClass = config.caption ? 'camera-caption' : 'camera-caption camera-counter';
-      label.append(element('p', captionClass, config.caption ?? counter));
+      if (config.caption) label.append(element('p', 'camera-caption', config.caption));
+      else if (counter) label.append(element('p', 'camera-caption camera-counter', counter));
     }
     label.append(element('h2', '', config.title));
     header.append(label);
@@ -278,27 +298,71 @@
     if (view === 'settings') scheduleSettingsDescription();
   }
 
-  const characterList = element('ul', 'character-menu-list');
-  const characterRows = runners.map(runner => {
-    const row = element('li', 'camera-list-row', runner.name);
-    characterList.append(row);
-    return row;
-  });
-  function buildCharacters() {
-    const cycle = hint('up', 'BROWSE');
-    cycle.append(arrow('down'));
-    drawPanel('characters', CHARACTERS_MENU, characterList, [
-      cycle, hint('right', 'SELECT & RETURN')
-    ], counter(runnerIndex, runners.length));
-    return panels.get('characters').querySelector('.camera-counter');
-  }
-  const characterCounter = buildCharacters();
+  const unlockedRunners = new Set([CHARACTERS_MENU.defaultId, savedRunner].filter(Boolean));
+  try {
+    for (const id of JSON.parse(localStorage.getItem('nopeustesti.unlockedRunners') || '[]')) unlockedRunners.add(id);
+  } catch {}
+  const customizeCoins = () => {
+    const balance = number.format(GameRecords.coins);
+    const wrap = element('span', 'customize-coins');
+    wrap.setAttribute('aria-label', `Coins ${balance}`);
+    wrap.append(icon('hud-coin'), element('span', '', balance));
+    return wrap;
+  };
   function drawCharacters() {
-    characterRows.forEach((row, index) => {
-      if (index === runnerIndex) row.setAttribute('aria-current', 'true');
-      else row.removeAttribute('aria-current');
-    });
-    characterCounter.textContent = counter(runnerIndex, runners.length);
+    const runner = runners[runnerIndex];
+    const content = element('div', 'customize-content customize-runner-content');
+    content.append(customizeCoins(),
+      element('h2', 'customize-name', runner.name),
+      element('p', 'customize-description', runner.description || ''),
+      element('div', 'customize-price'));
+    const price = content.querySelector('.customize-price');
+    const owned = unlockedRunners.has(runner.id);
+    const amount = number.format(runner.price || 0);
+    price.append(icon('hud-coin'), element('span', '', runner.price > 0 ? amount : 'FREE'));
+    if (runner.price > 0 && owned) price.append(element('span', 'customize-owned', 'OWNED'));
+    const nav = element('div', 'camera-panel-nav customize-nav runner-customize-nav');
+    const themeHint = hint('left', 'THEME', false);
+    themeHint.classList.add('customize-nav-theme');
+    nav.append(themeHint);
+    const browse = element('span', 'camera-hint customize-nav-browse', 'BROWSE');
+    browse.append(arrow('down'), arrow('up'));
+    nav.append(browse, hint('right', owned ? 'RETURN' : runner.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY ${amount}`));
+    const target = panels.get('characters');
+    target.replaceChildren(content, nav);
+    target.dataset.runnerLocked = String(!owned);
+  }
+
+  function drawThemes() {
+    const theme = ThemeManager.themes[themeIndex];
+    const content = element('div', 'customize-content customize-theme-content');
+    content.append(customizeCoins(), element('h2', 'customize-name', theme.name), element('div', 'customize-price'));
+    const price = content.querySelector('.customize-price');
+    price.append(icon('hud-coin'), element('span', '', theme.price > 0 ? number.format(theme.price) : 'FREE'));
+    const nav = element('div', 'camera-panel-nav customize-nav theme-customize-nav');
+    nav.append(hint('left', 'RETURN'), element('span', 'camera-hint customize-nav-browse', 'BROWSE'),
+      hint('right', 'RUNNER'));
+    nav.children[1].append(arrow('down'), arrow('up'));
+    const target = panels.get('themes');
+    target.replaceChildren(content, nav);
+    target.dataset.themeId = theme.id;
+  }
+
+  function setRunnerIndex(step) {
+    const previous = runners[runnerIndex];
+    runnerIndex = (runnerIndex + step + runners.length) % runners.length;
+    Platformer.previewRunner(runners[runnerIndex], { previous, step });
+    drawCharacters();
+    announcement.textContent = runners[runnerIndex].name;
+  }
+
+  function setThemeIndex(step) {
+    const themes = ThemeManager.themes;
+    themeIndex = (themeIndex + step + themes.length) % themes.length;
+    ThemeManager.select(themes[themeIndex].id);
+    Platformer.invalidate();
+    drawThemes();
+    announcement.textContent = themes[themeIndex].name;
   }
 
   function drawHighscores() {
@@ -379,11 +443,23 @@
       row.style.setProperty('--lobby-row-offset', offset);
       Object.assign(row.style, { gap, fontSize, gridAutoColumns: columns, justifyContent: justify });
       row.replaceChildren(...items.map(({ id, label, align }) => {
-        const node = id === 'highscore' ? element('span', 'camera-hint') : hint(directions[id], label);
+        const node = ['highscore', 'coins', 'profile'].includes(id) ? element('span', 'camera-hint') : hint(directions[id], label);
+        node.classList.add(`lobby-item-${id}`);
         if (id === 'highscore') {
           lobbyHighscoreLabel = element('span', '');
           lobbyHighscoreName = label;
           node.append(icon('led-star'), lobbyHighscoreLabel);
+        } else if (id === 'coins') {
+          const coinIcon = icon('hud-coin');
+          coinIcon.setAttribute('role', 'img');
+          coinIcon.setAttribute('aria-label', 'Coins');
+          node.append(coinIcon, element('span', 'lobby-coins-value', number.format(GameRecords.coins)));
+          node.setAttribute('aria-label', `Coins ${number.format(GameRecords.coins)}`);
+        } else if (id === 'profile') {
+          const profileIcon = element('span', 'lobby-profile-icon');
+          profileIcon.setAttribute('aria-hidden', 'true');
+          node.append(profileIcon, element('span', 'lobby-profile-name', GameRecords.profileName || 'PLAYER 1'));
+          node.setAttribute('aria-label', GameRecords.profileName || 'PLAYER 1');
         }
         node.style.justifySelf = align;
         return node;
@@ -400,6 +476,18 @@
         lobbyHighscoreLabel.textContent = text;
         lobbyHighscoreLabel.parentElement.setAttribute('aria-label', `${lobbyHighscoreName || 'Highscore'} ${best}`);
       }
+    }
+    const coinBalance = number.format(GameRecords.coins);
+    const coinValue = lobbyControls.querySelector('.lobby-coins-value');
+    if (coinValue) {
+      coinValue.textContent = coinBalance;
+      coinValue.parentElement.setAttribute('aria-label', `Coins ${coinBalance}`);
+    }
+    const profileName = GameRecords.profileName || 'PLAYER 1';
+    const profileValue = lobbyControls.querySelector('.lobby-profile-name');
+    if (profileValue) {
+      profileValue.textContent = profileName;
+      profileValue.parentElement.setAttribute('aria-label', profileName);
     }
     delete footer.dataset.view;
     footer.hidden = true;
@@ -447,7 +535,7 @@
     }
   }
 
-  const draw = { home: prepareHome, settings: drawSettings, characters: drawCharacters,
+  const draw = { home: prepareHome, settings: drawSettings, characters: drawCharacters, themes: drawThemes,
     highscores: drawHighscores, statistics: drawStatistics, practice: drawPractice };
   function blocksInput() {
     return startingUp || MenuCamera.moving || performance.now() < lockedUntil;
@@ -588,8 +676,8 @@
         }
         const step = direction === 'right' ? 1 : -1;
         if (setting.type === 'toggle') {
-          settingsSelections.set(setting, direction === 'right');
-          const enabled = settingsSelections.get(setting);
+          const enabled = !(settingsSelections.get(setting) ?? setting.defaultOn);
+          settingsSelections.set(setting, enabled);
           savePreference(setting.id, enabled);
           if (setting.id === 'crt') CrtEffect.configure({ enabled });
           if (setting.id === 'curvature') CrtEffect.configure({ curvatureEnabled: enabled });
@@ -615,17 +703,28 @@
       const setting = rows[settingsIndex];
       announcement.textContent = `${setting.label}: ${settingsValue(setting)}`;
     } else if (view === 'characters') {
-      if (direction === 'right') {
-        try { localStorage.setItem(characterKey, runners[runnerIndex].id); } catch {}
+      if (direction === 'left') go('themes');
+      else if (direction === 'up' || direction === 'down') setRunnerIndex(direction === 'down' ? 1 : -1);
+      else if (direction === 'right') {
+        const runner = runners[runnerIndex];
+        if (!unlockedRunners.has(runner.id)) {
+          if (!GameRecords.spendCoins(runner.price || 0)) {
+            announcement.textContent = 'NOT ENOUGH COINS';
+            return;
+          }
+          unlockedRunners.add(runner.id);
+          try { localStorage.setItem('nopeustesti.unlockedRunners', JSON.stringify([...unlockedRunners])); } catch {}
+          drawCharacters();
+          announcement.textContent = `${runner.name} UNLOCKED`;
+          return;
+        }
+        try { localStorage.setItem(characterKey, runner.id); } catch {}
         go('home');
-      } else if (direction === 'up' || direction === 'down') {
-        const step = direction === 'down' ? 1 : -1;
-        const previous = runners[runnerIndex];
-        runnerIndex = (runnerIndex + step + runners.length) % runners.length;
-        Platformer.previewRunner(runners[runnerIndex], { previous, step });
-        drawCharacters();
-        announcement.textContent = runners[runnerIndex].name;
       }
+    } else if (view === 'themes') {
+      if (direction === 'right') go('characters');
+      else if (direction === 'left') go('home');
+      else if (direction === 'up' || direction === 'down') setThemeIndex(direction === 'down' ? 1 : -1);
     } else if (view === 'highscores') {
       if (direction === 'down' && scoresCanScrollDown) {
         scoresTop++;

@@ -30,13 +30,14 @@ const LOBBY_UI = {
   // Items appear in array order. Set align to start, center, or end within each slot.
   top: {
     offset: '0cqh', // additional offset from the top padding
-    gap: '15cqh',
+    gap: '0cqh',
     fontSize: '6.225cqh',
     columns: 'max-content',
     justify: 'center',
     items: [
+      { id: 'coins', label: '', align: 'start' },
       { id: 'highscore', label: '', align: 'center' },
-      { id: 'scores', label: 'HIGHSCORES', align: 'center' }
+      { id: 'profile', label: 'PLAYER 1', align: 'end' },
     ]
   },
   bottom: {
@@ -46,8 +47,9 @@ const LOBBY_UI = {
     columns: 'minmax(0, 1fr)',
     justify: 'stretch',
     items: [
-      { id: 'runner', label: 'RUNNER', align: 'start' },
+      { id: 'runner', label: 'CUSTOMIZE', align: 'start' },
       { id: 'settings', label: 'SETTINGS', align: 'center' },
+      { id: 'scores', label: 'HIGHSCORES', align: 'center' },
       { id: 'play', label: 'PLAY', align: 'end' }
     ]
   }

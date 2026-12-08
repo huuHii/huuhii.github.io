@@ -19,7 +19,7 @@ const Platformer = (() => {
   function planGroundMotion(distance) {
     const tile = 128;
     const pixelsPerBeat = height * travelScale * layout.beatSpacing;
-    const atBeat = distance * height * travelScale - (run.cue - run.beats) * pixelsPerBeat;
+    const atBeat = distance * height * travelScale - (run.position - run.beats) * pixelsPerBeat;
     let phase = ((atBeat % tile) + tile) % tile;
     let elapsed = 0;
     const frames = [];
@@ -47,7 +47,7 @@ const Platformer = (() => {
     if (groundMode === 'objects') {
       const worldStart = beatOrigin + run.beats * layout.beatSpacing;
       sceneryPlan = { beats, elapsed, worldStart, startedAt: run.startedAt,
-        cloudStart: cloudDistance - (run.cue - run.beats) * layout.beatSpacing * clouds.config.speed };
+        cloudStart: run.cloudOrigin + run.beats * cloudBeatDistance };
     } else {
       for (const frame of frames) frame.offset /= elapsed;
       groundMotion?.cancel();
@@ -93,7 +93,12 @@ const Platformer = (() => {
       if (groundMode === 'objects') {
         updateGroundLine();
       } else {
+        const depthScale = travelScale / scaleAt(centerDepth);
+        const { maxRight, maxLeft, warningLeft } = settings.timingCamera;
         groundStrip.style.top = (100 * (1 - layout['ground-line'])) + '%';
+        groundStrip.style.setProperty('--camera-depth-scale', depthScale);
+        groundStrip.style.setProperty('--camera-max-right', `${100 * maxRight * depthScale}%`);
+        groundStrip.style.setProperty('--camera-max-left', `${100 * Math.max(maxLeft, warningLeft) * depthScale}%`);
       }
       planGroundMotion(distance);
     }
@@ -145,6 +150,7 @@ const Platformer = (() => {
     sprites: config.files?.map(file => PlatformerSprites.load(file, invalidate)) ?? []
   });
   const cloudsConfig = BACKGROUND_ANIMATIONS.clouds;
+  const cloudBeatDistance = layout.beatSpacing * cloudsConfig.speed;
   // A small set of sizes lets every cloud glow fit in the sprite cache.
   const cloudSizes = Array.from({ length: 8 }, (_, index) =>
     cloudsConfig.size[0] + (cloudsConfig.size[1] - cloudsConfig.size[0]) * index / 7);
@@ -229,6 +235,21 @@ const Platformer = (() => {
     }
     invalidate();
   }
+  function refreshTheme() {
+    PlatformerSprites.refreshTheme();
+    clearScenery();
+    if (groundStrip) {
+      groundMotion?.cancel();
+      groundMotion = null;
+      groundUntil = 0;
+      groundStrip.hidden = true;
+      delete groundStrip.dataset.geometry;
+    }
+    warmSize = undefined;
+    beatLineStamp = undefined;
+    resize();
+  }
+  document.addEventListener('game-theme-change', refreshTheme);
   document.addEventListener('glow-change', resize);
   new ResizeObserver(resize).observe(canvas);
   window.addEventListener('resize', resize);
@@ -258,11 +279,31 @@ const Platformer = (() => {
   function actionBeat(cueBeat) {
     return cueBeat + 1;
   }
-  function earlyPressStrength(cueBeat, position) {
-    const { fullAtBeatsEarly, neutralAtBeatsEarly } = settings.earlyPressNudge;
-    const lead = actionBeat(cueBeat) - position;
-    return Math.min(1, Math.max(0, (lead - neutralAtBeatsEarly) /
-      Math.max(0.001, fullAtBeatsEarly - neutralAtBeatsEarly)));
+  function responseBeats(cue, now) {
+    let remainingMs = Math.max(0, now - cue.litAt);
+    for (let beat = 0; beat < cue.durations.length; beat++) {
+      const duration = cue.durations[beat];
+      if (remainingMs <= duration) return beat + remainingMs / duration;
+      remainingMs -= duration;
+    }
+    return cue.durations.length;
+  }
+  function pressCameraTarget(beats) {
+    const { maxRight, maxLeft, earlyPressBeats, optimalPressBeats, latePressBeats } = settings.timingCamera;
+    if (beats <= earlyPressBeats) return maxRight;
+    if (beats >= latePressBeats) return -maxLeft;
+    if (beats <= optimalPressBeats) {
+      return maxRight * (optimalPressBeats - beats) / (optimalPressBeats - earlyPressBeats);
+    }
+    return -maxLeft * (beats - optimalPressBeats) / (latePressBeats - optimalPressBeats);
+  }
+  function cueDurations() {
+    const beats = Math.max(settings.timingCamera.latePressBeats, GAME_RULES.maxLateBeeps);
+    const durations = [run.beatMs, run.followingBeatMs];
+    for (let ahead = 2; ahead < beats; ahead++) {
+      durations.push(60000 / GameRules.bpmAt(run.startingScore + run.beats + ahead));
+    }
+    return durations;
   }
   function runnerDistance() {
     return run ? beatOrigin + run.position * layout.beatSpacing : groundDistance;
@@ -284,8 +325,6 @@ const Platformer = (() => {
   function advanceWorld(now) {
     if (now <= updatedAt) return;
     const elapsed = (now - updatedAt) / 1000;
-    const nudge = settings.earlyPressNudge;
-    let targetNudge = 0;
     if (fall?.recoveryMs != null) {
       groundDistance += elapsed * 1000 / run.beatMs * layout.beatSpacing;
     } else if (fall) {
@@ -298,24 +337,22 @@ const Platformer = (() => {
       run.position += run.piHints ? step : Math.max(travel, step);
       groundDistance = runnerDistance();
     } else if (run) {
-      const { smoothingSeconds, maxCatchUpSpeed } = settings.playhead;
-      const blend = smoothingSeconds > 0 ? -Math.expm1(-elapsed / smoothingSeconds) : 1;
-      // Track the cue clock at normal pace and ease only the extra travel after a wait.
-      const cue = cuePosition(now);
-      const target = Math.min(cue, actionBeat(run.confirmedCue + 1));
-      const cueTravel = cue - run.cue;
-      const remaining = Math.max(0, target - run.position);
-      const maxTravel = elapsed * 1000 / run.beatMs * maxCatchUpSpeed;
-      run.position += Math.min(remaining, maxTravel, cueTravel + Math.max(0, remaining - cueTravel) * blend);
-      run.cue = cue;
-      groundDistance = beatOrigin + cue * layout.beatSpacing;
-      // Keep the last press's shift across cues, then taper it as the next response gets later.
-      const strength = run.confirmedCue === run.beats ? run.earlyPress :
-        Math.min(run.earlyPress, earlyPressStrength(run.beats, cue));
-      targetNudge = nudge.maxRight * strength;
+      run.position = cuePosition(now);
+      groundDistance = runnerDistance();
+      const { maxRight, maxLeft, warningLeft, latePressBeats, maxSpeed, smoothingSeconds } = settings.timingCamera;
+      const pending = run.pendingCues[0];
+      const warningRange = GAME_RULES.maxLateBeeps - latePressBeats;
+      const warningProgress = pending && warningRange > 0 ?
+        Math.min(1, Math.max(0, (responseBeats(pending, now) - latePressBeats) / warningRange)) : 0;
+      const warningLimit = Math.max(maxLeft, warningLeft);
+      let targetNudge = warningProgress > 0 ? -maxLeft - (warningLimit - maxLeft) * warningProgress : run.pressNudge;
       if (run.beats === 1 && run.rampBeats > 0) {
         targetNudge *= Math.min(1, (now - run.startedAt) / (run.beatMs * run.rampBeats));
       }
+      const blend = smoothingSeconds > 0 ? -Math.expm1(-elapsed / smoothingSeconds) : 1;
+      const step = (targetNudge - cameraNudge) * blend;
+      const maxStep = maxSpeed * elapsed;
+      cameraNudge += Math.max(-maxStep, Math.min(maxStep, step));
     } else if (!MenuCamera.reducedMotion) {
       const { x, y } = MenuCamera.position;
       if (practiceTempo) {
@@ -325,13 +362,13 @@ const Platformer = (() => {
         groundDistance += Math.min(elapsed, 0.05) * CHARACTERS_MENU.groundSpeed * proximity;
       }
     }
-    if (!MenuCamera.reducedMotion || run) {
+    if (run && !run.pi && !fall) {
+      // Share the compositor's beat clock from the opening ramp through the last active frame.
+      cloudDistance = run.cloudOrigin + run.position * cloudBeatDistance;
+    } else if (!MenuCamera.reducedMotion || run) {
       // Clouds keep drifting even when the player and ground are at rest.
-      cloudDistance += Math.min(elapsed, 0.05) * 1000 / (run?.beatMs ?? idleBeatMs) *
-        layout.beatSpacing * clouds.config.speed;
+      cloudDistance += Math.min(elapsed, 0.05) * 1000 / (run?.beatMs ?? idleBeatMs) * cloudBeatDistance;
     }
-    const nudgeBlend = nudge.smoothingSeconds > 0 ? -Math.expm1(-elapsed / nudge.smoothingSeconds) : 1;
-    cameraNudge += (targetNudge - cameraNudge) * nudgeBlend;
     updatedAt = now;
   }
   function scaleAt(fromBottom) {
@@ -339,6 +376,19 @@ const Platformer = (() => {
   }
   function projectX(worldX, fromBottom) {
     return width / 2 + worldX * height * scaleAt(fromBottom);
+  }
+  function menuCloudShift(cameraX) {
+    return cameraX * MENU_TRANSITIONS.skyParallax * width / (height * travelScale);
+  }
+  function timingCameraShift() {
+    return height ? cameraNudge * width / (height * scaleAt(centerDepth)) : 0;
+  }
+  function resetTimingCamera() {
+    // Keep the view of both scenery layers when the timing offset is cleared.
+    const shift = timingCameraShift();
+    groundDistance -= shift;
+    cloudDistance -= shift * cloudsConfig.speed;
+    cameraNudge = 0;
   }
   function projectY(fromBottom) {
     return height * (1 - fromBottom);
@@ -482,6 +532,7 @@ const Platformer = (() => {
       element.className = 'composited-scenery';
       element.classList.toggle('scenery-coin', collectible);
       element.style.top = y + 'px';
+      element.style.setProperty('--camera-depth-scale', scaleAt(depth) / scaleAt(centerDepth) * parallax);
       element.setAttribute('aria-hidden', 'true');
       element.append(create());
       canvas.before(element);
@@ -517,14 +568,14 @@ const Platformer = (() => {
     container.append(sceneryStamp(sprite, w, h));
     return container;
   }
-  function drawCompositedTrack(distance) {
+  function drawCompositedTrack(distance, cameraX, menuShift, cameraShift) {
     const horizon = layout['ground-line'];
     const halfSpan = width / (2 * height * travelScale);
     const px = width / canvas.width;
     const py = height / canvas.height;
     const pixel = groundPixel(py);
     const y = horizonTop(pixel, py);
-    const origin = sceneryPlan.worldStart;
+    const origin = sceneryPlan.worldStart + menuShift;
     updateTrack(bumps, distance - halfSpan - .5, distance + halfSpan + .5);
     for (const bump of bumps.items) {
       if (!bump.sprite?.width) continue;
@@ -552,14 +603,15 @@ const Platformer = (() => {
     }
 
     const cloudSpeed = clouds.config.speed;
-    const cloudTravel = sceneryPlan.cloudStart + (run.cue - (origin - beatOrigin) / layout.beatSpacing) * layout.beatSpacing * cloudSpeed;
-    cloudDistance = cloudTravel;
-    updateTrack(clouds, cloudTravel - halfSpan - .5, cloudTravel + halfSpan + .3);
+    const skyShift = menuCloudShift(cameraX);
+    const cloudOrigin = sceneryPlan.cloudStart + skyShift;
+    const cloudView = cloudDistance + skyShift - cameraShift * cloudSpeed;
+    updateTrack(clouds, cloudView - halfSpan - .5, cloudView + halfSpan + .3);
     for (const cloud of clouds.items) {
       if (!cloud.sprite?.width) continue;
       const h = cloud.size * height * objectScale;
       const w = spriteWidth(cloud.sprite, h);
-      animateScenery(cloud, projectX(cloud.x - sceneryPlan.cloudStart, horizon), projectY(cloud.fromBottom) - h,
+      animateScenery(cloud, projectX(cloud.x - cloudOrigin, horizon), projectY(cloud.fromBottom) - h,
         horizon, () => {
           const art = sceneryImage(cloud.sprite, w, h, 0, cloud.mirror);
           art.style.opacity = clouds.config.opacity;
@@ -594,10 +646,9 @@ const Platformer = (() => {
       }
     }
   }
-  function drawClouds(camera) {
+  function drawClouds(camera, cameraShift) {
     const config = clouds.config;
-    const parallax = MENU_TRANSITIONS.skyParallax * width / (height * travelScale);
-    const travel = cloudDistance + camera.x * parallax;
+    const travel = cloudDistance + menuCloudShift(camera.x) - cameraShift * config.speed;
     const cloudWidth = item => spriteWidth(item.sprite, item.size * height * objectScale);
     const halfSpan = width / (2 * height * travelScale);
     updateTrack(clouds, travel - halfSpan - .5, travel + halfSpan);
@@ -903,13 +954,13 @@ const Platformer = (() => {
     return poseAt(run.position, runnerDistance());
   }
   function endRun() {
+    if (run) advanceScene(performance.now());
     hideGroundStrip();
     if (!run) return;
-    advanceScene(performance.now());
     const wasPi = run.pi;
+    resetTimingCamera();
     run = fall = null;
     if (wasPi) resize();
-    cameraNudge = 0;
     action = null;
     actions.length = 0;
     obstacles.length = 0;
@@ -921,8 +972,9 @@ const Platformer = (() => {
     const beat = actionBeat(cueBeat);
     actions.push({ color, beat, obstacle: obstacles.find(obstacle => obstacle.beat === beat), coins: coinGroups.get(beat) });
     run.confirmedCue = cueBeat;
-    if (!run.pi && settings.earlyPressNudge.maxRight) {
-      run.earlyPress = earlyPressStrength(cueBeat, cuePosition(at));
+    if (!run.pi) {
+      const cue = run.pendingCues.shift();
+      if (cue) run.pressNudge = pressCameraTarget(responseBeats(cue, at));
     }
   }
   function beginFall(startedAt, recoveryMs) {
@@ -936,10 +988,8 @@ const Platformer = (() => {
     // Quadratic ease-out starts at twice the average speed over the stop.
     const stopDistance = speed * stopSeconds / 2;
     const travel = run.pi ? Math.max(piMinStopDistance * cameraScale, stopDistance) : stopDistance;
-    // Keep the camera's starting position when handing off from the early-press nudge.
-    groundDistance -= cameraNudge * cameraScale;
-    cameraNudge = 0;
-    const startX = pose.x + (cameraScale ? (runnerDistance() - groundDistance) / cameraScale : 0);
+    // Hold the timing offset while the world coasts to a stop.
+    const startX = pose.x + cameraNudge + (cameraScale ? (runnerDistance() - groundDistance) / cameraScale : 0);
     fall = { startedAt, pose, startX, recoveryMs, startDistance: groundDistance, travel, stopMs: stopSeconds * 1000 };
   }
   function prepareMenuMove({ from, to, duration, cameraFrames }) {
@@ -949,7 +999,7 @@ const Platformer = (() => {
     const startDistance = groundDistance;
     const startCloud = cloudDistance;
     const seconds = duration / 1000;
-    const cloudTravel = duration / idleBeatMs * layout.beatSpacing * clouds.config.speed;
+    const cloudTravel = duration / idleBeatMs * cloudBeatDistance;
     const warmth = ({ x, y }) => y === 0 ? Math.max(0, Math.min(1, x / MENU_TRANSITIONS.positions.characters.x)) : 0;
     const fromWarmth = warmth(from);
     const warmthChange = warmth(to) - fromWarmth;
@@ -1005,7 +1055,7 @@ const Platformer = (() => {
     const cameraScale = width / (height * scaleAt(centerDepth));
     const frames = cameraFrames.map(({ offset, x, y }) => ({
       offset, x, y, ground: groundAt(offset) + x * cameraScale,
-      cloud: cloudAt(offset) + x * MENU_TRANSITIONS.skyParallax * width / unit
+      cloud: cloudAt(offset) + menuCloudShift(x)
     }));
 
     // Paint enough scenery to cover the camera's path. The browser moves the textures.
@@ -1143,17 +1193,25 @@ const Platformer = (() => {
       context.clearRect(0, 0, width, height);
       const camera = MenuCamera.position;
       const cameraScale = width / (height * scaleAt(centerDepth));
-      const gameDistance = groundDistance - cameraNudge * cameraScale;
-      const distance = gameDistance + camera.x * cameraScale;
+      const cameraShift = timingCameraShift();
+      const menuShift = camera.x * cameraScale;
+      const gameDistance = groundDistance - cameraShift;
+      const distance = gameDistance + menuShift;
       let groundStart, groundEnd;
       context.save();
       context.translate(0, -Math.round(camera.y * canvas.height) * height / canvas.height);
-      const stripActive = showGroundStrip(now, distance);
-      if (!sceneryPlan) drawClouds(camera);
+      const stripActive = showGroundStrip(now, distance + cameraShift);
+      if (stripActive) {
+        const shift = (cameraNudge * width).toFixed(2) + 'px';
+        const style = canvas.parentElement.style;
+        // Keep the beat-driven compositor animations on their own timeline.
+        if (style.getPropertyValue('--game-camera-shift') !== shift) style.setProperty('--game-camera-shift', shift);
+      }
+      if (!sceneryPlan) drawClouds(camera, cameraShift);
       if (camera.y > -layout['ground-line'] && camera.y < 1) {
         if (frameObserver) groundStart = performance.now();
         if (sceneryPlan) {
-          drawCompositedTrack(distance);
+          drawCompositedTrack(distance, camera.x, menuShift, cameraShift);
           if (beatLineStamp) drawBeatLines(gameDistance);
         } else if (!stripActive) {
           drawGroundParticles(distance);
@@ -1251,8 +1309,8 @@ const Platformer = (() => {
       }
     },
     startRun(startedAt, nextBeat, resumeBeat, followingBeatMs = nextBeat - startedAt, startingScore = 0) {
-      hideGroundStrip();
       advanceScene(startedAt);
+      hideGroundStrip();
       sceneInputs.length = 0;
       entranceAt = undefined;
       practiceTempo = 0;
@@ -1267,10 +1325,10 @@ const Platformer = (() => {
       actions.length = obstacles.length = 0;
       coinGroups.clear();
       planCoins.reset();
+      resetTimingCamera();
       beatOrigin = groundDistance - position * layout.beatSpacing;
-      cameraNudge = 0;
-      run = { beats: firstBeat, startedAt, beatMs, followingBeatMs, startingScore, rampBeats, cue: position, position,
-        confirmedCue: firstBeat - 1, earlyPress: 0 };
+      run = { beats: firstBeat, startedAt, beatMs, followingBeatMs, startingScore, rampBeats, position,
+        cloudOrigin: cloudDistance - position * cloudBeatDistance, confirmedCue: firstBeat - 1, pendingCues: [], pressNudge: 0 };
       invalidate();
     },
     startPi(hints) {
@@ -1321,6 +1379,9 @@ const Platformer = (() => {
       run.startedAt = scheduledAt;
       run.beatMs = nextBeat - scheduledAt;
       run.followingBeatMs = followingBeatMs;
+    },
+    cueLit(litAt) {
+      run.pendingCues.push({ litAt, durations: cueDurations() });
     },
     trip(recoveryMs = null) {
       if (!run || (recoveryMs === null && (MenuCamera.reducedMotion || document.hidden))) {

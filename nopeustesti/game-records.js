@@ -33,6 +33,7 @@ const GameRecords = (() => {
 
   return {
     get coins() { return coinBalance(); },
+    get profileName() { return profile; },
     addCoins(amount) {
       pendingCoins += count(amount);
       const balance = coinBalance();
@@ -42,6 +43,15 @@ const GameRecords = (() => {
         pendingCoins = 0;
       } catch {}
       return balance;
+    },
+    spendCoins(amount) {
+      const cost = count(amount);
+      const balance = coinBalance();
+      if (balance < cost) return false;
+      try { localStorage.setItem(coinsKey, String(balance - cost)); } catch { return false; }
+      savedCoins = balance - cost;
+      pendingCoins = 0;
+      return true;
     },
     get highscore() { return entries[0]?.score ?? 0; },
     get entries() { return entries.slice(); },
