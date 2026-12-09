@@ -43,7 +43,7 @@
     Platformer.previewPi(expected, score);
     showPi();
   }
-  let lifeMode, lives = 0, resumeAt = 0;
+  let mode, initialLives, lifeMode, lives = 0, resumeAt = 0;
   let runStartedAt = 0, taps = 0, cueAudio = false;
   let practiceTempo;
   function element(className, value) {
@@ -120,9 +120,14 @@
       return;
     }
     const nodes = [];
+    function footerArrow(direction) {
+      const arrow = element('camera-arrow');
+      arrow.append(icon(`led-arrow led-arrow-${direction}`));
+      return arrow;
+    }
     if (result) {
-      const menu = element('screen-bottom-item screen-bottom-left');
-      menu.append(icon('led-arrow led-arrow-left'), element('', 'RETURN'));
+      const menu = element('camera-hint screen-bottom-left');
+      menu.append(footerArrow('left'), element('', 'RETURN'));
       nodes.push(menu);
     }
     practiceTempo = GameMenu.bpmIndicator ? metric('led-metronome', tempo) : null;
@@ -131,8 +136,8 @@
       nodes.push(practiceTempo);
     }
     if (result) {
-      const replay = element('screen-bottom-item screen-bottom-right');
-      replay.append(element('', 'RETRY'), icon('led-arrow'));
+      const replay = element('camera-hint screen-bottom-right');
+      replay.append(element('', 'RETRY'), footerArrow('right'));
       nodes.push(replay);
     }
     footer.dataset.view = view;
@@ -182,8 +187,12 @@
     GameAudio.stopTone();
     if (!pi && cueAudio) GameAudio.gameOver();
     ScreenText.clear();
+    const timeMs = failedAt - runStartedAt;
+    lives--;
+    if (!practice) {
+      GameRecords.saveLife({ mode, lives: initialLives - lives, score, taps, timeMs, final: lives === 0 });
+    }
     if (lifeMode) {
-      lives--;
       renderLives();
       if (lives > 0) {
         phase = 'recovering';
@@ -197,14 +206,10 @@
         return;
       }
     }
-    const timeMs = failedAt - runStartedAt;
     phase = 'ending';
     clearTimeout(clockTimer);
     const tripMs = Platformer.trip();
-    if (!practice) {
-      renderTime(timeMs);
-      if (!pi) GameRecords.saveRun({ score, taps, timeMs });
-    }
+    if (!practice) renderTime(timeMs);
     if (practice) {
       GameLights.gameOver(() => {
         beatTimer = setTimeout(() => {
@@ -304,12 +309,12 @@
   function start(isPractice, selectedScore = 0) {
     if (window.GameSession.blocksMenu || GameMenu.blocksInput ||
       GameMenu.current !== (isPractice ? 'practice' : 'home')) return;
-    const piSelected = !isPractice && GameMenu.gameMode === 'PI CODE';
     leave();
-    pi = piSelected;
+    mode = isPractice ? 'CLASSIC' : GameMenu.gameMode;
+    pi = mode === 'PI CODE';
     GameMenu.prepareForGame(isPractice);
     practice = isPractice;
-    lives = practice ? 1 : GameMenu.lives;
+    lives = initialLives = practice ? 1 : GameMenu.lives;
     lifeMode = lives > 1;
     startingScore = isPractice ? selectedScore : 0;
     score = startingScore;
@@ -374,6 +379,7 @@
       return;
     }
     if (phase !== 'playing') return;
+    taps++;
     if (pi) {
       const digit = event.detail.color;
       if (digit !== expected) { fail(); return; }
@@ -385,7 +391,6 @@
       showPi(true);
       return;
     }
-    taps++;
     if (!queue.length) return;
     if (event.detail.color !== queue[0]) { fail(); return; }
     queue.shift();

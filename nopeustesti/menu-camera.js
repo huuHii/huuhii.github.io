@@ -18,6 +18,7 @@ const MenuCamera = (() => {
     const { to, animation, arrived } = transition;
     position = to;
     world.style.transform = transform(to);
+    world.removeAttribute('data-moving');
     transition = undefined;
     if (animation) {
       animation.onfinish = null;
@@ -44,6 +45,7 @@ const MenuCamera = (() => {
       x: from.x + (to.x - from.x) * ease(offset),
       y: from.y + (to.y - from.y) * ease(offset)
     }));
+    world.setAttribute('data-moving', '');
     const animation = world.animate(cameraFrames.map(frame => ({ offset: frame.offset, transform: transform(frame) })),
       { duration, fill: 'both' });
     transition.animation = animation;

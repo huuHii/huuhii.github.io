@@ -6,14 +6,16 @@
   <meta name="theme-color" content="#380007">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script id="game-build" src="theme.js?v=19"></script>
+  <script src="highscores-config.js?v=38"></script>
+  <script src="game-records.js?v=38"></script>
+  <script id="game-build" src="theme.js?v=38"></script>
   <title>Nopeustesti</title>
   <!-- Preload the small icon masks so first-use icons do not flash while decoding. -->
   <link rel="preload" href="assets/ui/pixel-ui-arrow-left.png" as="image" type="image/png">
   <link rel="preload" href="assets/ui/pixel-star.png" as="image" type="image/png">
   <link rel="preload" href="assets/metronome-icon.svg" as="image" type="image/svg+xml">
   <link rel="preload" href="assets/practice-start-icon.svg" as="image" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=38">
 </head>
 <body>
   <div class="shell-top-edge" aria-hidden="true"></div>
@@ -31,6 +33,7 @@
   <main class="game-stage" aria-label="Nopeustesti reaction game" inert>
     <div class="display-housing">
       <canvas class="screen-rim pixel-frame" aria-hidden="true"></canvas>
+      <canvas class="screen-rim screen-rim-outer pixel-frame" aria-hidden="true"></canvas>
     <section class="score-screen" aria-label="Game display">
       <div class="crt-scene">
         <canvas class="platformer-scene" aria-hidden="true" hidden></canvas>
@@ -65,7 +68,7 @@
                     <div class="run-results-ticker">
                       <div class="run-results-track"></div>
                     </div>
-                    <button class="run-results-continue" type="button">CONTINUE<span class="led-icon led-arrow" aria-hidden="true"></span></button>
+                    <button class="run-results-continue camera-hint" type="button">CONTINUE<span class="camera-arrow"><span class="led-icon led-arrow" aria-hidden="true"></span></span></button>
                   </div>
                 </section>
               </div>
@@ -75,16 +78,6 @@
       </div></div>
       <span class="menu-announcement" role="status"></span>
       <svg class="crt-filter" width="0" height="0" aria-hidden="true" focusable="false">
-        <filter id="keycap-face-colorize" color-interpolation-filters="sRGB">
-          <feComponentTransfer id="keycap-face-tones">
-            <feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/>
-          </feComponentTransfer>
-        </filter>
-        <filter id="keycap-base-colorize" color-interpolation-filters="sRGB">
-          <feComponentTransfer id="keycap-base-tones">
-            <feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/>
-          </feComponentTransfer>
-        </filter>
         <filter id="led-icon-glow" x="-100%" y="-100%" width="300%" height="300%" color-interpolation-filters="sRGB">
           <feMorphology in="SourceAlpha" operator="dilate" result="expanded"/>
           <feGaussianBlur result="halo"/>
@@ -101,50 +94,48 @@
     </div>
     <section class="button-pad" aria-label="Game buttons"></section>
   </main>
-  <script src="pixel-handheld-config.js?v=17"></script>
-  <script src="pixel-handheld.js?v=17"></script>
-  <script src="graphics-config.js?v=17"></script>
-  <script src="layout.js?v=17"></script>
-  <script src="lobby-config.js?v=17"></script>
-  <script src="screen-ui.js?v=17"></script>
-  <script src="background-dither-config.js?v=17"></script>
-  <script src="background-dither.js?v=17"></script>
-  <script src="crt-effect.js?v=17"></script>
-  <script src="screen-animations.js?v=17"></script>
-  <script src="audio.js?v=17"></script>
-  <script src="button-config.js?v=17"></script>
-  <script src="buttons.js?v=18"></script>
-  <script src="menu-transitions.js?v=17"></script>
-  <script src="settings-config.js?v=17"></script>
-  <script src="game-ui-config.js?v=17"></script>
-  <script src="character-config.js?v=17"></script>
-  <script src="characters-config.js?v=18"></script>
-  <script src="customize-config.js?v=18"></script>
-  <script src="highscores-config.js?v=17"></script>
-  <script src="statistics-config.js?v=17"></script>
-  <script src="practice-config.js?v=17"></script>
-  <script src="menu-camera.js?v=17"></script>
-  <script src="game-rules.js?v=17"></script>
-  <script src="pi-rules.js?v=17"></script>
-  <script src="milestones-config.js?v=17"></script>
-  <script src="results-screen.js?v=17"></script>
-  <script src="game-records.js?v=17"></script>
-  <script src="platformer-layout.js?v=17"></script>
-  <script src="platformer.settings.js?v=17"></script>
-  <script src="background-animations.js?v=17"></script>
-  <script src="ground-particles.js?v=17"></script>
-  <script src="obstacle-settings.js?v=17"></script>
-  <script src="coins-config.js?v=17"></script>
-  <script src="platformer-sprites.js?v=18"></script>
-  <script src="player-animations.js?v=17"></script>
-  <script src="world-coins.js?v=17"></script>
-  <script src="platformer.js?v=19"></script>
-  <script src="game-animations.js?v=17"></script>
-  <script src="menu.js?v=18"></script>
-  <script src="game.js?v=17"></script>
-  <script src="startup.js?v=17"></script>
+  <script src="pixel-handheld-config.js?v=38"></script>
+  <script src="pixel-handheld.js?v=38"></script>
+  <script src="graphics-config.js?v=38"></script>
+  <script src="layout.js?v=38"></script>
+  <script src="lobby-config.js?v=38"></script>
+  <script src="screen-ui.js?v=38"></script>
+  <script src="background-dither-config.js?v=38"></script>
+  <script src="background-dither.js?v=38"></script>
+  <script src="crt-effect.js?v=38"></script>
+  <script src="screen-animations.js?v=38"></script>
+  <script src="audio.js?v=38"></script>
+  <script src="button-config.js?v=38"></script>
+  <script src="buttons.js?v=38"></script>
+  <script src="menu-transitions.js?v=38"></script>
+  <script src="settings-config.js?v=38"></script>
+  <script src="game-ui-config.js?v=38"></script>
+  <script src="character-config.js?v=38"></script>
+  <script src="characters-config.js?v=38"></script>
+  <script src="customize-config.js?v=38"></script>
+  <script src="statistics-config.js?v=38"></script>
+  <script src="practice-config.js?v=38"></script>
+  <script src="menu-camera.js?v=38"></script>
+  <script src="game-rules.js?v=38"></script>
+  <script src="pi-rules.js?v=38"></script>
+  <script src="milestones-config.js?v=38"></script>
+  <script src="results-screen.js?v=38"></script>
+  <script src="platformer-layout.js?v=38"></script>
+  <script src="platformer.settings.js?v=38"></script>
+  <script src="background-animations.js?v=38"></script>
+  <script src="ground-particles.js?v=38"></script>
+  <script src="obstacle-settings.js?v=38"></script>
+  <script src="coins-config.js?v=38"></script>
+  <script src="platformer-sprites.js?v=38"></script>
+  <script src="player-animations.js?v=38"></script>
+  <script src="world-coins.js?v=38"></script>
+  <script src="platformer.js?v=38"></script>
+  <script src="game-animations.js?v=38"></script>
+  <script src="menu.js?v=38"></script>
+  <script src="game.js?v=38"></script>
+  <script src="startup.js?v=38"></script>
   <script type="module">
-    const showPerformance = async () => (await import('./perf-overlay.js?v=17')).showPerfOverlay();
+    const showPerformance = async () => (await import('./perf-overlay.js?v=38')).showPerfOverlay();
     if (new URLSearchParams(location.search).get('perf') === '1') showPerformance();
     const bolt = document.querySelector('.corner-bolt.top.right');
     let clicks = 0;

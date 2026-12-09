@@ -1,3 +1,9 @@
+const DIM_LIGHTS = {
+  brightnessPercentByLevel: [15, 32, 49, 66, 83, 100], // Levels 0 through 5
+  unlitButtonDarknessPercent: 70, // 0 keeps faces fully bright, 100 matches the shell
+  screenFrameDarknessPercent: 90 // 0 keeps the frame fully bright, 100 matches the shell
+};
+
 const SETTINGS_MENU = {
   title: 'SETTINGS',
   topPadding: 'var(--led-padding-top)',
@@ -28,6 +34,7 @@ const SETTINGS_MENU = {
     { label: 'BEEP VOLUME', channel: 'beepVolume', preview: true },
     { label: 'CLICK VOLUME', channel: 'clackVolume' },
     { label: 'SFX VOLUME', channel: 'sfxVolume', previewEffect: 'coin' },
+    { label: 'DIM LIGHTS', id: 'dimLights', type: 'level', max: DIM_LIGHTS.brightnessPercentByLevel.length - 1 },
     {
       label: 'BPM INDICATOR',
       id: 'bpmIndicator',
@@ -35,9 +42,11 @@ const SETTINGS_MENU = {
       defaultOn: false,
       description: 'Shows a beats per minute indicator during gameplay.'
     },
-    { label: 'CRT EFFECT', id: 'crt', type: 'toggle', defaultOn: CRT_SETTINGS.enabled },
-    { label: 'SCREEN CURVATURE', id: 'curvature', type: 'toggle', defaultOn: CRT_SETTINGS.curvatureEnabled },
-    { label: 'GLOW', id: 'glow', type: 'toggle', defaultOn: GRAPHICS_CONFIG.glowEnabled },
-    { label: 'RESET UNLOCKS', type: 'confirm', holdMs: 900 }
+    { label: 'CRT EFFECT', id: 'crt', type: 'toggle', defaultOn: false },
+    { label: 'SCREEN CURVATURE', id: 'curvature', type: 'toggle', defaultOn: false },
+    { label: 'GLOW', id: 'glow', type: 'toggle', defaultOn: false },
+    { label: 'RENAME PROFILE', type: 'rename' },
+    { label: 'DELETE PROFILE', type: 'confirm', id: 'deleteProfile', holdMs: 900, confirmed: 'PROFILE DELETED' },
+    { label: 'RESET UNLOCKS', type: 'confirm', id: 'resetUnlocks', holdMs: 900, confirmed: 'UNLOCKS RESET' }
   ]
 };

@@ -1,4 +1,4 @@
-/* Themes contain palette colors only. Hardware geometry and effects stay fixed below. */
+/* Themes define palettes and optional shell and button styles. */
 const GAME_THEMES = [
   {
     id: 'classic', name: 'CLASSIC', price: 0,
@@ -13,12 +13,78 @@ const GAME_THEMES = [
     background: { topColor: '#37a9ae', bottomColor: '#174d86' },
     ledColor: '#a0fff0', textGlowColor: '#34d9c8', iconGlowColor: '#44d9ff',
     frameHue: '205deg', buttonFrameHue: 225
+  },
+  {
+    id: 'jungle', name: 'JUNGLE', price: 0,
+    screenColor: '#092d18', handheldBg: '#113420',
+    background: { topColor: '#4aa55c', bottomColor: '#176137' },
+    ledColor: '#b1ff96', textGlowColor: '#6cee73', iconGlowColor: '#78fa66',
+    deviceHue: 135
+  },
+  {
+    id: 'lemon', name: 'LEMON', price: 0,
+    screenColor: '#352b05', handheldBg: '#6d5309',
+    background: { topColor: '#f9e365', bottomColor: '#bd8d18' },
+    ledColor: '#fff594', textGlowColor: '#f9db52', iconGlowColor: '#ffe262',
+    deviceHue: 52, deviceInk: '#2c2006'
+  },
+  {
+    id: 'nebula', name: 'NEBULA', price: 0,
+    screenColor: '#230e3b', handheldBg: '#27133d',
+    background: { topColor: '#a064ce', bottomColor: '#523181' },
+    ledColor: '#e8b3ff', textGlowColor: '#bb72ef', iconGlowColor: '#d291ff',
+    deviceHue: 274
+  },
+  {
+    id: 'bubblegum', name: 'BUBBLEGUM', price: 0,
+    screenColor: '#3e1030', handheldBg: '#54203a',
+    background: { topColor: '#f28aba', bottomColor: '#ac3f77' },
+    ledColor: '#ffc1e6', textGlowColor: '#ff76b9', iconGlowColor: '#ff93ce',
+    deviceHue: 330, deviceInk: '#2e1022'
+  },
+  {
+    id: 'bumblebee', name: 'BUMBLEBEE', price: 0,
+    screenColor: '#0a1e45', handheldBg: '#775009',
+    background: { topColor: '#ffcf3a', bottomColor: '#c48712' },
+    ledColor: '#a9dbff', textGlowColor: '#569cff', iconGlowColor: '#6cb4ff',
+    deviceHue: 44, deviceInk: '#2c2006'
+  },
+  {
+    id: 'watermelon', name: 'WATERMELON', price: 0,
+    screenColor: '#440b15', handheldBg: '#153c2c',
+    background: { topColor: '#63bc73', bottomColor: '#26744e' },
+    ledColor: '#ff9a9e', textGlowColor: '#fa4b5c', iconGlowColor: '#ff6873',
+    deviceHue: 148
+  },
+  {
+    id: 'joker', name: 'JOKER', price: 0,
+    screenColor: '#142f08', handheldBg: '#321248',
+    background: { topColor: '#a45bcd', bottomColor: '#622582' },
+    ledColor: '#c5ff87', textGlowColor: '#8ff34f', iconGlowColor: '#a1ff50',
+    deviceHue: 287
+  },
+  {
+    id: 'byte', name: 'BYTE', price: 0,
+    screenColor: '#092717', handheldBg: '#2e2e2e',
+    background: { topColor: '#949494', bottomColor: '#555555' },
+    ledColor: '#a1ffbd', textGlowColor: '#48dc7a', iconGlowColor: '#65ef93',
+    deviceHue: null
+  },
+  {
+    id: 'dexter', name: 'DEXTER', price: 1999,
+    screenColor: '#410409', handheldBg: '#220709',
+    background: {
+      topColor: '#dc3943', bottomColor: '#790d19',
+      flannel: { darkTopColor: '#342e32', darkBottomColor: '#100e10' }
+    },
+    ledColor: '#ff9399', textGlowColor: '#ff4b57', iconGlowColor: '#ff6269',
+    deviceHue: 355, alternateGrayButtons: true,
+    screenFrameBrightness: .88, screenFrameSaturation: .76
   }
 ];
-const THEME_STORAGE_KEY = 'nopeustesti.theme';
-const initialThemeId = (() => { try { return localStorage.getItem(THEME_STORAGE_KEY); } catch { return null; } })();
+const initialThemeId = GameRecords.preference('theme');
 const GAME_THEME = {
-  // Fixed handheld, keycap, glass, and glow styling is independent of selectable palettes.
+  // Default hardware styling and effect strengths.
   handheldBg: '#380007',
   keycaps: {
     face: { hue: 2, saturation: .6, brightness: .7 },
@@ -35,26 +101,23 @@ const GAME_THEME = {
 };
 const themeRoot = document.documentElement;
 const keycapTheme = GAME_THEME.keycaps;
-function applyKeycapColor(layer) {
+function applyKeycapColor(layer, deviceHue) {
   const { hue, saturation, brightness } = keycapTheme[layer];
   const property = `--keycap-${layer}-filter`;
-  if (hue == null) {
+  if (deviceHue === null) {
+    themeRoot.style.setProperty(property, `grayscale(1) brightness(${brightness})`);
+    return;
+  }
+  if (deviceHue === undefined && hue == null) {
     themeRoot.style.setProperty(property, `saturate(${saturation}) brightness(${brightness})`);
     return;
   }
-  const transfer = document.getElementById(`keycap-${layer}-tones`);
-  const angle = ((hue % 360) + 360) % 360;
-  for (const [index, offset] of [0, 8, 4].entries()) {
-    const k = (offset + angle / 30) % 12;
-    const midtone = .5 - .5 * Math.min(1, Math.max(0, saturation)) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-    transfer.children[index].setAttribute('tableValues', `0 ${midtone} 1`);
-  }
-  themeRoot.style.setProperty(property, `grayscale(1) brightness(${brightness}) url(#keycap-${layer}-colorize)`);
+  const strength = deviceHue === undefined ? saturation : .85;
+  themeRoot.style.setProperty(property,
+    `grayscale(1) sepia(${strength}) hue-rotate(${(deviceHue ?? hue) - 45}deg) brightness(${brightness})`);
 }
-document.addEventListener('DOMContentLoaded', () => ['face', 'base'].forEach(applyKeycapColor));
 for (const [name, value] of Object.entries({
-  'highlight-color': keycapTheme.highlightColor, 'font-color': keycapTheme.fontColor,
-  'font-shadow': keycapTheme.fontShadow, 'arrow-color': keycapTheme.arrow.color,
+  'highlight-color': keycapTheme.highlightColor, 'font-shadow': keycapTheme.fontShadow,
   'arrow-size': keycapTheme.arrow.size + 'cqw', 'arrow-distance': keycapTheme.arrow.distance + 'cqw'
 })) themeRoot.style.setProperty('--keycap-' + name, value);
 themeRoot.style.setProperty('--handheld-bg', GAME_THEME.handheldBg);
@@ -62,8 +125,6 @@ themeRoot.style.setProperty('--bolt-darkness', `${GAME_THEME.bolts.recessDarknes
 themeRoot.style.setProperty('--bolt-tint-strength', GAME_THEME.bolts.tintStrength);
 themeRoot.style.setProperty('--bolt-face-brightness', GAME_THEME.bolts.faceBrightness);
 themeRoot.style.setProperty('--bolt-hue-offset', `${GAME_THEME.bolts.hueOffset}deg`);
-themeRoot.style.setProperty('--glass-shadow', GAME_THEME.glass.shadowColor);
-themeRoot.style.setProperty('--glass-reflection', GAME_THEME.glass.reflectionColor);
 themeRoot.style.setProperty('--reflection-angle', `${GAME_THEME.glass.reflectionAngle}deg`);
 themeRoot.style.setProperty('--led-color', GAME_THEME.ledColor);
 themeRoot.style.setProperty('--icon-glow-color', GAME_THEME.iconGlow.color);
@@ -85,7 +146,9 @@ themeRoot.style.setProperty('--text-glow-color',
 const ThemeManager = (() => {
   const themes = GAME_THEMES;
   const get = id => themes.find(theme => theme.id === id) ?? themes[0];
-  let selected = get(initialThemeId);
+  const owns = theme => !theme.price || GameRecords.ownsTheme(theme.id);
+  const available = id => owns(get(id)) ? get(id) : themes[0];
+  let selected = available(initialThemeId);
   function apply(theme, persist = true) {
     selected = get(theme.id);
     GAME_THEME.screenColor = selected.screenColor;
@@ -102,14 +165,34 @@ const ThemeManager = (() => {
     themeRoot.style.setProperty('--text-glow-color',
       `color-mix(in srgb, ${selected.textGlowColor} ${GAME_THEME.textGlow.opacity * 100}%, transparent)`);
     themeRoot.style.setProperty('--icon-glow-color', selected.iconGlowColor);
-    themeRoot.style.setProperty('--theme-frame-hue', selected.frameHue);
+    themeRoot.toggleAttribute('data-alternate-gray-buttons', selected.alternateGrayButtons === true);
+    const { deviceHue, deviceInk } = selected;
+    const themedDevice = deviceHue !== undefined;
+    themeRoot.style.setProperty('--legacy-button-color', deviceHue === null ? 'grayscale(1)'
+      : themedDevice ? `grayscale(1) sepia(1) hue-rotate(${deviceHue - 45}deg)` : '');
+    themeRoot.style.setProperty('--device-ink', deviceInk ?? (themedDevice ? '#fff' : ''));
+    themeRoot.style.setProperty('--keycap-font-color', themedDevice ? '#fff' : keycapTheme.fontColor);
+    themeRoot.style.setProperty('--keycap-arrow-color', themedDevice ? '#ffffff80' : keycapTheme.arrow.color);
+    for (const layer of ['face', 'base']) applyKeycapColor(layer, deviceHue);
+    themeRoot.style.setProperty('--glass-shadow', themedDevice
+      ? `color-mix(in srgb, ${selected.screenColor} 45%, #000c)` : GAME_THEME.glass.shadowColor);
+    themeRoot.style.setProperty('--glass-reflection', themedDevice
+      ? `color-mix(in srgb, ${selected.ledColor} 20%, transparent)` : GAME_THEME.glass.reflectionColor);
     document.querySelector('meta[name="theme-color"]').content = selected.handheldBg;
-    if (persist) { try { localStorage.setItem(THEME_STORAGE_KEY, selected.id); } catch {} }
+    if (persist) GameRecords.setPreference('theme', selected.id);
     document.dispatchEvent(new CustomEvent('game-theme-change', { detail: { theme: selected } }));
   }
   apply(selected, false);
   return { get themes() { return themes.slice(); }, get current() { return selected; },
-    select(id) { apply(get(id)); } };
+    owns,
+    select(id) {
+      const theme = get(id);
+      apply(theme, owns(theme));
+    },
+    loadProfile() {
+      const theme = available(GameRecords.preference('theme'));
+      if (theme !== selected) apply(theme, false);
+    } };
 })();
 
 const touchDisplay = matchMedia('(pointer: coarse)');

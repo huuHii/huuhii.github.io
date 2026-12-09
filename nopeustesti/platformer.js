@@ -739,11 +739,12 @@ const Platformer = (() => {
     const pixel = groundPixel(py);
     const y = horizonTop(pixel, py);
     brush.save();
-    brush.translate(-left, 0);
     brush.fillStyle = GAME_THEME.ledColor;
     brush.globalAlpha = settings.groundLineOpacity;
-    PlatformerSprites.drawGroundGlow(brush, right - left, y, pixel);
+    brush.save();
     brush.translate(left, 0);
+    PlatformerSprites.drawGroundGlow(brush, right - left, y, pixel);
+    brush.restore();
     const groundLine = new Path2D();
     let cursor = left;
     for (const bump of bumps.items) {

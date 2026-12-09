@@ -36,8 +36,15 @@
     art.className = 'arrow-art';
     art.classList.toggle('is-mirrored', mirrored);
     art.setAttribute('aria-hidden', 'true');
-    art.style.setProperty('--arrow-hue', `${config.buttonHue[direction]}deg`);
-    art.style.setProperty('--arrow-saturation', config.buttonSaturation[direction]);
+    function updateFaceTheme() {
+      const { deviceHue } = ThemeManager.current;
+      const hue = deviceHue ?? config.buttonHue[direction];
+      const tint = deviceHue === null ? 'grayscale(1)'
+        : `hue-rotate(${hue}deg) saturate(${config.buttonSaturation[direction]})`;
+      art.style.setProperty('--arrow-face-color', tint);
+    }
+    updateFaceTheme();
+    document.addEventListener('game-theme-change', updateFaceTheme);
     const cap = document.createElement('span');
     cap.className = 'arrow-cap';
     const litFace = sprite(`${base}-button-lit.png`, 'arrow-lit');
@@ -109,6 +116,7 @@
     button.append(image);
     return (lit, pressed) => {
       const name = lit ? (pressed ? 'lit-pressed' : 'lit') : (pressed ? 'pressed' : 'default');
+      image.classList.toggle('legacy-button-lit', lit);
       if (!GRAPHICS_CONFIG.glowEnabled) {
         const face = pressed ? "pressed" : "default";
         image.style.mask = lit ? `url(${base}-${face}.webp) center / contain no-repeat` : "none";
@@ -165,11 +173,12 @@
     pad.style.setProperty('--arrow-press-distance', `${config.pressDistancePercent}%`);
     pad.style.setProperty('--arrow-press-duration', `${config.pressMs}ms`);
     pad.style.setProperty('--arrow-release-duration', `${config.releaseMs}ms`);
+    pad.style.setProperty('--arrow-frame-brightness', config.frameBrightness);
     // Sepia gives the grayscale art a warm base hue to rotate from.
     function updateFrameTheme(theme = ThemeManager.current) {
-      config.frameHue = theme.buttonFrameHue;
-      const tint = config.frameHue === null ? '' : `sepia(1) saturate(${config.frameSaturation}) hue-rotate(${config.frameHue - 45}deg) `;
-      pad.style.setProperty('--arrow-frame-filter', `${tint}brightness(${config.frameBrightness})`);
+      const { buttonFrameHue = theme.deviceHue } = theme;
+      const tint = buttonFrameHue == null ? '' : `sepia(1) saturate(${config.frameSaturation}) hue-rotate(${buttonFrameHue - 45}deg)`;
+      pad.style.setProperty('--arrow-frame-tint', tint);
     }
     updateFrameTheme();
     document.addEventListener('game-theme-change', event => updateFrameTheme(event.detail.theme));

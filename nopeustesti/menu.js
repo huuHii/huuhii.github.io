@@ -3,26 +3,33 @@
   const hud = document.querySelector('.game-hud-position');
   const footer = hud.querySelector('.screen-bottom-row');
   const lobbyControls = hud.querySelector('.lobby-controls');
+  const lobbyBottom = lobbyControls.querySelector('.lobby-bottom');
   const runBar = hud.querySelector('.run-bar');
   const announcement = document.querySelector('.menu-announcement');
   const practiceSpeeds = PRACTICE_MENU.startingSpeeds;
   const standbyIdleSeconds = 5;
-  const characterKey = 'nopeustesti.runner';
   const directions = { 1: 'up', 2: 'up', 3: 'up', 4: 'left', 6: 'right',
     7: 'down', 8: 'down', 9: 'down', red: 'left', yellow: 'down', blue: 'up', green: 'right' };
   const panels = new Map();
   let view = 'home';
+  let profileMode = false;
+  let browsedProfileId;
+  let nameEdit;
+  let pendingNameEdit;
   let lockedUntil = 0;
   let settingsIndex = 0;
   let settingsTop = 0;
-  let scoresTop = 0;
-  let scoresCanScrollDown = false;
+  const modeOptions = SETTINGS_MENU.rows.find(row => row.id === 'gameMode').options;
+  const lifeOptions = SETTINGS_MENU.rows.find(row => row.id === 'lives').options.map(Number);
+  const scoreBoards = modeOptions.flatMap(mode => lifeOptions.map(lives => ({ mode, lives })));
+  let scoreBoardIndex = 0;
+  let scoresViewport;
+  let refreshScoreControls;
   let themeIndex = Math.max(0, ThemeManager.themes.findIndex(theme => theme.id === ThemeManager.current.id));
-  const listObservers = new Map();
+  let settingsListObserver;
 
-  function fitList(id, viewport, rows, selected, update) {
-    listObservers.get(id)?.disconnect();
-    if (!rows.length) return;
+  function fitSettingsList(viewport, rows, selected) {
+    settingsListObserver?.disconnect();
     const up = element('span', 'list-scroll-arrow list-scroll-up');
     const down = element('span', 'list-scroll-arrow list-scroll-down');
     up.setAttribute('aria-hidden', 'true');
@@ -43,9 +50,9 @@
       const windowBounds = viewport.getBoundingClientRect();
       const available = windowBounds.bottom - bounds[0].top;
       const fits = (start, end) => bounds[end].bottom - bounds[start].top <= available + 0.01;
-      let top = Math.min(id === 'settings' ? settingsTop : scoresTop, selected ?? rows.length - 1);
-      while (selected != null && top < selected && !fits(top, selected)) top++;
-      if (selected != null && selected > top && selected + 1 < rows.length && !fits(top, selected + 1)) top++;
+      let top = Math.min(settingsTop, selected);
+      while (top < selected && !fits(top, selected)) top++;
+      if (selected > top && selected + 1 < rows.length && !fits(top, selected + 1)) top++;
       while (top > 0 && fits(top - 1, rows.length - 1)) top--;
       let end = top;
       while (end + 1 < rows.length && fits(top, end + 1)) end++;
@@ -61,35 +68,59 @@
       if (!up.hidden) alignArrow(up, top);
       if (!down.hidden) alignArrow(down, end);
       viewport.toggleAttribute('data-shared-arrow-row', top === end && !up.hidden && !down.hidden);
-      update(top, end < rows.length - 1);
+      settingsTop = top;
     }
-    const observer = new ResizeObserver(fit);
-    observer.observe(viewport);
-    listObservers.set(id, observer);
+    settingsListObserver = new ResizeObserver(fit);
+    settingsListObserver.observe(viewport);
     fit();
   }
   let settingsIndicatorTimer;
   let settingsDescriptionTimer;
   let settingsConfirmed = false;
   const settingsSelections = new Map();
+  const dimLights = SETTINGS_MENU.rows.find(row => row.id === 'dimLights');
+  let practiceIndex;
   function readPreference(id) {
-    try { return localStorage.getItem('nopeustesti.settings.' + id); } catch { return null; }
+    return GameRecords.preference('settings.' + id);
   }
   function savePreference(id, value) {
-    try { localStorage.setItem('nopeustesti.settings.' + id, String(value)); } catch {}
+    GameRecords.setPreference('settings.' + id, value);
   }
-  for (const setting of SETTINGS_MENU.rows) {
-    if (!setting.id || setting.id === 'glow') continue; // Glow may have a URL override.
-    const saved = readPreference(setting.id);
-    if (setting.type === 'choice') {
-      const index = setting.options.indexOf(saved);
-      if (index >= 0) settingsSelections.set(setting, index);
-    } else if (setting.type === 'toggle' && (saved === 'true' || saved === 'false')) {
-      settingsSelections.set(setting, saved === 'true');
+  function applyDimLights() {
+    const brightness = DIM_LIGHTS.brightnessPercentByLevel[settingsValue(dimLights)];
+    const darkness = 100 - brightness;
+    const unlitBrightness = 100 - darkness * DIM_LIGHTS.unlitButtonDarknessPercent / 100;
+    const frameBrightness = 100 - darkness * DIM_LIGHTS.screenFrameDarknessPercent / 100;
+    const style = document.documentElement.style;
+    style.setProperty('--shell-brightness', `${brightness}%`);
+    // Paint the shade with the shell texture to avoid filtering the full viewport.
+    const shade = `rgb(0 0 0 / ${darkness}%)`;
+    style.setProperty('--shell-shade', darkness ? `linear-gradient(${shade}, ${shade}),` : '');
+    style.setProperty('--unlit-button-brightness', `${unlitBrightness}%`);
+    style.setProperty('--screen-frame-brightness', `${frameBrightness}%`);
+    document.dispatchEvent(new Event('dim-lights-change'));
+  }
+  function loadSettings() {
+    settingsSelections.clear();
+    for (const setting of SETTINGS_MENU.rows) {
+      const saved = readPreference(setting.id);
+      if (setting.type === 'choice') {
+        const index = setting.options.indexOf(saved);
+        if (index >= 0) settingsSelections.set(setting, index);
+      } else if (setting.type === 'level' && saved !== null) {
+        const level = Number(saved);
+        if (Number.isInteger(level) && level >= 0 && level <= setting.max) settingsSelections.set(setting, level);
+      } else if (setting.type === 'toggle' && (saved === 'true' || saved === 'false')) {
+        settingsSelections.set(setting, saved === 'true');
+      }
     }
+    applyDimLights();
+    const glow = SETTINGS_MENU.rows.find(row => row.id === 'glow');
+    if (['0', '1'].includes(glowOverride)) settingsSelections.set(glow, glowOverride === '1');
+    const savedPracticeIndex = practiceSpeeds.map(String).indexOf(readPreference('practiceSpeed'));
+    practiceIndex = savedPracticeIndex >= 0 ? savedPracticeIndex : Math.max(0, practiceSpeeds.indexOf(PRACTICE_MENU.initialSpeed));
   }
-  const savedPracticeIndex = practiceSpeeds.map(String).indexOf(readPreference('practiceSpeed'));
-  let practiceIndex = savedPracticeIndex >= 0 ? savedPracticeIndex : Math.max(0, practiceSpeeds.indexOf(PRACTICE_MENU.initialSpeed));
+  loadSettings();
   let activeHold;
   let startingUp = true;
   const menuHolds = {
@@ -102,11 +133,14 @@
       }
     }
   };
-  let savedRunner;
-  try { savedRunner = localStorage.getItem(characterKey); } catch {}
   const runners = CHARACTERS_MENU.options;
-  let runnerIndex = runners.findIndex(runner => runner.id === savedRunner);
-  if (runnerIndex < 0) runnerIndex = Math.max(0, runners.findIndex(runner => runner.id === CHARACTERS_MENU.defaultId));
+  const ownsRunner = id => id === CHARACTERS_MENU.defaultId || GameRecords.ownsRunner(id);
+  function profileRunnerIndex() {
+    const id = GameRecords.preference('runner');
+    const selected = ownsRunner(id) ? runners.findIndex(runner => runner.id === id) : -1;
+    return selected >= 0 ? selected : Math.max(0, runners.findIndex(runner => runner.id === CHARACTERS_MENU.defaultId));
+  }
+  let runnerIndex = profileRunnerIndex();
 
   function element(tag, className, value) {
     const node = document.createElement(tag);
@@ -119,6 +153,13 @@
     node.setAttribute('aria-hidden', 'true');
     return node;
   }
+  function livesLabel(lives) {
+    const label = element('span', 'lives-label');
+    const hearts = element('span', 'game-hearts');
+    for (let i = 0; i < lives; i++) hearts.append(icon('led-heart'));
+    label.append(hearts, element('span', '', `${lives} ${lives === 1 ? 'LIFE' : 'LIVES'}`));
+    return label;
+  }
   function arrow(direction) {
     const shell = element('span', 'camera-arrow');
     shell.dataset.arrow = direction;
@@ -130,6 +171,68 @@
     const words = element('span', 'camera-hint-label', label);
     node.append(...(right ? [words, arrow(direction)] : [arrow(direction), words]));
     return node;
+  }
+  function browseHint(makeArrow = arrow) {
+    const node = element('span', 'camera-hint browse-hint');
+    node.append(makeArrow('down'), element('span', 'camera-hint-label', 'BROWSE'), makeArrow('up'));
+    return node;
+  }
+  function inlineArrow(before, after) {
+    const node = element('span', 'camera-hint');
+    node.append(element('span', '', before), arrow('right'), element('span', '', after));
+    return node;
+  }
+  function actionButton(content, action, label) {
+    const button = element('button', 'led-action');
+    button.type = 'button';
+    button.append(content);
+    if (label) button.setAttribute('aria-label', label);
+    button.addEventListener('click', action);
+    return button;
+  }
+  let edgeFitFrame;
+  function scheduleEdgeFit() {
+    if (edgeFitFrame !== undefined) return;
+    edgeFitFrame = requestAnimationFrame(() => {
+      edgeFitFrame = undefined;
+      for (const row of world.querySelectorAll('.menu-edge-row')) {
+        const width = row.clientWidth;
+        if (!width) continue;
+        const items = [...row.children];
+        const centered = row.dataset.edgeLayout === 'centered';
+        const gaps = width * Number.parseFloat(row.style.getPropertyValue('--edge-item-gap')) / 100 *
+          (centered ? 2 : Math.max(0, items.length - 1));
+        function fits(scale) {
+          row.style.setProperty('--edge-font-scale', scale);
+          const widths = items.map(item => Number.parseFloat(getComputedStyle(item).width));
+          if (centered) {
+            if (widths.length === 1) widths.unshift(0);
+            const [left = 0, middle, right = 0] = widths;
+            return 2 * Math.max(left, right) + middle + gaps <= width;
+          }
+          return widths.reduce((total, item) => total + item, gaps) <= width;
+        }
+        if (fits(1)) continue;
+        let low = 0;
+        let high = 1;
+        for (let step = 0; step < 9; step++) {
+          const scale = (low + high) / 2;
+          if (fits(scale)) low = scale;
+          else high = scale;
+        }
+        row.style.setProperty('--edge-font-scale', low);
+      }
+    });
+  }
+  new ResizeObserver(scheduleEdgeFit).observe(world);
+  document.fonts.ready.then(scheduleEdgeFit);
+
+  function setEdgeItems(row, items, { edgeLayout, edgeItemGap = LOBBY_UI.edgeItemGap } = {}) {
+    row.classList.add('menu-edge-row');
+    row.style.setProperty('--edge-item-gap', `${edgeItemGap}%`);
+    row.dataset.edgeLayout = edgeLayout ?? (items.length === 3 ? 'centered' : 'spread');
+    row.replaceChildren(...items);
+    scheduleEdgeFit();
   }
   function panel(id, config) {
     const section = element('section', 'camera-panel');
@@ -162,12 +265,10 @@
     target.style.setProperty('--customize-coin-icon-size', CUSTOMIZE_CONFIG.coin.iconSize);
     target.style.setProperty('--customize-coin-gap', CUSTOMIZE_CONFIG.coin.gap);
     target.style.setProperty('--customize-name-size', config.nameSize);
-    target.style.setProperty('--customize-nav-size', config.navSize);
     if (config.descriptionSize) target.style.setProperty('--customize-description-size', config.descriptionSize);
     if (config.priceSize) target.style.setProperty('--customize-price-size', config.priceSize);
-    if (config.nameTop) target.style.setProperty('--customize-name-top', config.nameTop);
-    if (config.descriptionTop) target.style.setProperty('--customize-description-top', config.descriptionTop);
-    if (config.priceTop) target.style.setProperty('--customize-price-top', config.priceTop);
+    target.style.setProperty('--customize-details-top', config.detailsTop);
+    target.style.setProperty('--customize-details-gap', config.detailsGap);
     if (config.detailSize) target.style.setProperty('--customize-detail-size', config.detailSize);
     if (config.detailTop) target.style.setProperty('--customize-detail-top', config.detailTop);
   }
@@ -184,11 +285,14 @@
       if (config.caption) label.append(element('p', 'camera-caption', config.caption));
       else if (counter) label.append(element('p', 'camera-caption camera-counter', counter));
     }
-    label.append(element('h2', '', config.title));
+    const title = element('h2');
+    title.append(config.title);
+    label.append(title);
+    if (config.subtitle) label.append(config.subtitle);
     header.append(label);
     if (counterAtEnd && counter) header.append(element('span', 'camera-caption camera-counter', counter));
     const nav = element('div', 'camera-panel-nav');
-    nav.append(...hints);
+    setEdgeItems(nav, hints, config);
     target.replaceChildren(header, content, nav);
   }
   function selectPanel(active, incoming) {
@@ -202,14 +306,16 @@
   }
   const number = new Intl.NumberFormat();
   const average = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-  const date = new Intl.DateTimeFormat(undefined, HIGHSCORES_MENU.dateFormat);
+  const date = new Intl.DateTimeFormat('en-GB', HIGHSCORES_MENU.dateFormat);
   const counter = (index, total) => `${String(index + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
 
   function settingsValue(setting) {
     if (setting.type === 'placeholder') return '—';
     if (setting.type === 'toggle') return (settingsSelections.get(setting) ?? setting.defaultOn) ? 'ON' : 'OFF';
     if (setting.type === 'choice') return setting.options[settingsSelections.get(setting) ?? 0];
-    if (setting.type === 'confirm') return settingsConfirmed ? 'UNLOCKS RESET' : 'HOLD TO CONFIRM';
+    if (setting.type === 'level') return settingsSelections.get(setting) ?? setting.max;
+    if (setting.type === 'confirm') return settingsConfirmed ? setting.confirmed : 'HOLD TO CONFIRM';
+    if (setting.type === 'rename') return 'PRESS TO RENAME';
     return GameAudio.getVolume(setting.channel) || 'OFF';
   }
 
@@ -242,6 +348,7 @@
     rows.forEach((setting, index) => {
       const selected = settingsIndex === index;
       const row = element('li', 'camera-list-row');
+      if (setting.type === 'rename' || setting.type === 'confirm') row.classList.add('settings-action-row');
       if (selected) row.setAttribute('aria-current', 'true');
       const label = element('span', 'camera-row-label');
       label.append(element('span', 'settings-row-name', setting.label));
@@ -258,9 +365,14 @@
         label.append(description);
       }
       const value = settingsValue(setting);
-      if (setting.type === 'confirm') {
+      if (setting.type === 'rename' && selected) {
+        row.append(nameEdit?.kind === 'rename' ? nameEdit.input :
+          actionButton(inlineArrow('PRESS', 'TO RENAME'), () => {
+            if (canEditMenu()) startNameEdit('rename');
+          }));
+      } else if (setting.type === 'confirm') {
         if (selected) {
-          const confirmation = hint('right', value);
+          const confirmation = settingsConfirmed ? hint('right', value) : inlineArrow('HOLD', 'TO CONFIRM');
           confirmation.classList.add('settings-confirmation');
           if (settingsConfirmed) {
             const indicator = confirmation.lastElementChild;
@@ -269,11 +381,12 @@
           }
           row.append(confirmation);
         }
-      } else {
-        if (setting.channel) {
+      } else if (setting.type !== 'rename') {
+        const meterMax = setting.channel ? GAME_AUDIO.maxVolume : setting.max;
+        if (meterMax) {
           const meter = element('span', 'settings-meter');
           meter.setAttribute('aria-hidden', 'true');
-          for (let i = 0; i < GAME_AUDIO.maxVolume; i++) {
+          for (let i = 0; i < meterMax; i++) {
             meter.append(element('span', i < value ? 'is-filled' : ''));
           }
           row.append(meter);
@@ -283,25 +396,23 @@
       list.append(row);
     });
     const vertical = hint('down', settingsIndex === 0 ? 'NAVIGATE/RETURN' : 'NAVIGATE');
-    vertical.classList.add('settings-nav-navigate');
     vertical.append(arrow('up'));
     const hints = [vertical];
     const selectedType = rows[settingsIndex].type;
-    if (selectedType !== 'confirm' && selectedType !== 'placeholder') {
+    if (nameEdit?.kind === 'rename') {
+      const apply = actionButton(hint('right', 'APPLY'), applyNameEdit);
+      hints.splice(0, 1, actionButton(hint('left', 'CANCEL'), cancelNameEdit), apply);
+    } else if (!['confirm', 'placeholder', 'rename'].includes(selectedType)) {
       const adjust = hint('right', 'ADJUST');
-      adjust.classList.add('settings-nav-adjust');
       adjust.prepend(arrow('left'));
       hints.unshift(adjust);
     }
-    drawPanel('settings', SETTINGS_MENU, viewport, hints, counter(settingsIndex, rows.length));
-    fitList('settings', viewport, [...list.children], settingsIndex, top => { settingsTop = top; });
+    const config = hints.includes(vertical) ? { ...SETTINGS_MENU, edgeLayout: 'centered' } : SETTINGS_MENU;
+    drawPanel('settings', config, viewport, hints, counter(settingsIndex, rows.length));
+    fitSettingsList(viewport, [...list.children], settingsIndex);
     if (view === 'settings') scheduleSettingsDescription();
   }
 
-  const unlockedRunners = new Set([CHARACTERS_MENU.defaultId, savedRunner].filter(Boolean));
-  try {
-    for (const id of JSON.parse(localStorage.getItem('nopeustesti.unlockedRunners') || '[]')) unlockedRunners.add(id);
-  } catch {}
   const customizeCoins = () => {
     const balance = number.format(GameRecords.coins);
     const wrap = element('span', 'customize-coins');
@@ -312,22 +423,21 @@
   function drawCharacters() {
     const runner = runners[runnerIndex];
     const content = element('div', 'customize-content customize-runner-content');
-    content.append(customizeCoins(),
+    const details = element('div', 'customize-details');
+    details.append(
       element('h2', 'customize-name', runner.name),
       element('p', 'customize-description', runner.description || ''),
       element('div', 'customize-price'));
+    content.append(customizeCoins(), details);
     const price = content.querySelector('.customize-price');
-    const owned = unlockedRunners.has(runner.id);
+    const owned = ownsRunner(runner.id);
     const amount = number.format(runner.price || 0);
     price.append(icon('hud-coin'), element('span', '', runner.price > 0 ? amount : 'FREE'));
     if (runner.price > 0 && owned) price.append(element('span', 'customize-owned', 'OWNED'));
     const nav = element('div', 'camera-panel-nav customize-nav runner-customize-nav');
     const themeHint = hint('left', 'THEME', false);
-    themeHint.classList.add('customize-nav-theme');
-    nav.append(themeHint);
-    const browse = element('span', 'camera-hint customize-nav-browse', 'BROWSE');
-    browse.append(arrow('down'), arrow('up'));
-    nav.append(browse, hint('right', owned ? 'RETURN' : runner.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY ${amount}`));
+    setEdgeItems(nav, [themeHint, browseHint(),
+      hint('right', owned ? 'RETURN' : runner.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY ${amount}`)]);
     const target = panels.get('characters');
     target.replaceChildren(content, nav);
     target.dataset.runnerLocked = String(!owned);
@@ -336,13 +446,17 @@
   function drawThemes() {
     const theme = ThemeManager.themes[themeIndex];
     const content = element('div', 'customize-content customize-theme-content');
-    content.append(customizeCoins(), element('h2', 'customize-name', theme.name), element('div', 'customize-price'));
+    const details = element('div', 'customize-details');
+    details.append(element('h2', 'customize-name', theme.name), element('div', 'customize-price'));
+    content.append(customizeCoins(), details);
     const price = content.querySelector('.customize-price');
-    price.append(icon('hud-coin'), element('span', '', theme.price > 0 ? number.format(theme.price) : 'FREE'));
+    const owned = ThemeManager.owns(theme);
+    const amount = number.format(theme.price);
+    price.append(icon('hud-coin'), element('span', '', theme.price > 0 ? amount : 'FREE'));
+    if (theme.price > 0 && owned) price.append(element('span', 'customize-owned', 'OWNED'));
     const nav = element('div', 'camera-panel-nav customize-nav theme-customize-nav');
-    nav.append(hint('left', 'RETURN'), element('span', 'camera-hint customize-nav-browse', 'BROWSE'),
-      hint('right', 'RUNNER'));
-    nav.children[1].append(arrow('down'), arrow('up'));
+    setEdgeItems(nav, [hint('left', 'RETURN'), browseHint(),
+      hint('right', owned ? 'RUNNER' : theme.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY ${amount}`)]);
     const target = panels.get('themes');
     target.replaceChildren(content, nav);
     target.dataset.themeId = theme.id;
@@ -366,8 +480,20 @@
   }
 
   function drawHighscores() {
-    const entries = GameRecords.entries;
-    const content = element('div', 'records-content menu-list-window');
+    const { mode, lives } = scoreBoards[scoreBoardIndex];
+    const entries = GameRecords.leaderboard(mode, lives);
+    const players = new Set(entries.filter(entry => entry.profile).map(entry => entry.profileId ?? entry.profile));
+    const ranking = players.size > 1 ? `TOP ${players.size}` : HIGHSCORES_MENU.title;
+    const title = element('span', 'scores-heading');
+    const lifeLabel = livesLabel(lives);
+    title.append(lives === 1 ? mode : lifeLabel, `: ${ranking}`);
+    const subtitle = element('p', 'scores-subtitle');
+    subtitle.append(lives === 1 ? lifeLabel : mode);
+
+    const content = element('div', 'scores-viewport');
+    content.tabIndex = 0;
+    content.setAttribute('aria-label', 'Scrollable highscores');
+    scoresViewport = content;
     if (!entries.length) {
       content.append(element('p', 'records-empty', 'NO RUNS ON RECORD'));
     } else {
@@ -382,25 +508,60 @@
       const rows = table.createTBody();
       entries.forEach((entry, index) => {
         const row = rows.insertRow();
-        for (const value of [
-          index + 1,
-          entry.profile ?? '—',
-          number.format(entry.score),
-          entry.date ? date.format(new Date(entry.date)) : '—'
-        ]) row.append(element('td', '', value));
+        const player = element('td');
+        const name = element('span', 'scores-player', entry.profile ?? '—');
+        if (entry.profileId === GameRecords.activeProfileId) {
+          row.classList.add('scores-active-profile');
+          const marker = element('span', 'lobby-profile-icon');
+          marker.setAttribute('role', 'img');
+          marker.setAttribute('aria-label', 'Current profile');
+          player.append(marker);
+        }
+        player.append(name);
+        row.append(element('td', '', index + 1), player, element('td', '', number.format(entry.score)),
+          element('td', '', entry.date ? date.format(new Date(entry.date)) : '—'));
       });
       content.append(table);
     }
-    drawPanel('highscores', HIGHSCORES_MENU, content, [
-      hint('down', 'RETURN'), hint('up', 'STATS')
+    const down = hint('down', 'RETURN');
+    const up = hint('up', 'STATS');
+    const board = element('span', 'camera-hint');
+    board.append(actionButton(arrow('left'), () => changeScoreBoard(-1), 'Previous scoreboard'),
+      element('span', '', 'BOARD'), actionButton(arrow('right'), () => changeScoreBoard(1), 'Next scoreboard'));
+    drawPanel('highscores', { title, subtitle }, content, [
+      actionButton(down, () => navigateScores('down')), board, actionButton(up, () => navigateScores('up'))
     ]);
-    const labels = panels.get('highscores').querySelectorAll('.camera-hint-label');
-    fitList('highscores', content, [...content.querySelectorAll('tbody tr')], null, (top, more) => {
-      scoresTop = top;
-      scoresCanScrollDown = more;
-      labels[0].textContent = more ? 'SCROLL' : 'RETURN';
-      labels[1].textContent = top ? 'SCROLL' : 'STATS';
-    });
+    refreshScoreControls = () => {
+      down.querySelector('.camera-hint-label').textContent = canScrollScores('down') ? 'SCROLL' : 'RETURN';
+      up.querySelector('.camera-hint-label').textContent = canScrollScores('up') ? 'SCROLL' : 'STATS';
+      scheduleEdgeFit();
+    };
+    content.addEventListener('scroll', refreshScoreControls);
+    scoresObserver.disconnect();
+    scoresObserver.observe(content);
+    if (content.firstElementChild) scoresObserver.observe(content.firstElementChild);
+    refreshScoreControls();
+  }
+  const scoresObserver = new ResizeObserver(() => refreshScoreControls());
+  function canScrollScores(direction) {
+    const { scrollTop, scrollHeight, clientHeight } = scoresViewport;
+    return direction === 'up' ? scrollTop > 1 : scrollTop + clientHeight + 1 < scrollHeight;
+  }
+  function navigateScores(direction) {
+    if (view !== 'highscores' || blocksInput()) return;
+    if (canScrollScores(direction)) {
+      const step = scoresViewport.querySelector('tbody tr')?.offsetHeight ?? scoresViewport.clientHeight;
+      scoresViewport.scrollTop += direction === 'down' ? step : -step;
+    } else {
+      go(direction === 'down' ? 'home' : 'statistics');
+    }
+  }
+  function changeScoreBoard(step) {
+    if (view !== 'highscores' || blocksInput()) return;
+    scoreBoardIndex = (scoreBoardIndex + step + scoreBoards.length) % scoreBoards.length;
+    drawHighscores();
+    const { mode, lives } = scoreBoards[scoreBoardIndex];
+    announcement.textContent = `${mode}, ${livesLabel(lives).textContent}`;
   }
 
   function duration(ms) {
@@ -426,28 +587,178 @@
     const content = element('div', 'practice-menu-value');
     content.append(element('strong', '', practiceSpeeds[practiceIndex]),
       element('span', '', `${Math.round(GameRules.bpmAt(practiceSpeeds[practiceIndex]))} BPM`));
-    const speed = hint('up', 'SPEED');
-    speed.append(arrow('down'));
+    const speed = hint('down', 'SPEED');
+    speed.append(arrow('up'));
     drawPanel('practice', PRACTICE_MENU, content, [
       hint('left', 'RETURN'), speed, hint('right', 'START')
     ], counter(practiceIndex, practiceSpeeds.length));
   }
 
   let lobbyHighscoreLabel;
-  let lobbyHighscoreName;
+  const profileActions = element('div', 'lobby-row lobby-bottom profile-actions');
+  const profileEditor = element('div', 'screen-message profile-editor');
+  profileEditor.dataset.typography = 'lobby-mode-title';
+  profileActions.hidden = profileEditor.hidden = true;
+  lobbyControls.append(profileActions);
+  lobbyControls.before(profileEditor);
+
+  function canEditMenu() {
+    return !blocksInput() && GameSession.phase === 'idle';
+  }
+  function browseProfile(step) {
+    const profiles = GameRecords.profiles;
+    const index = profiles.findIndex(profile => profile.id === browsedProfileId);
+    browsedProfileId = profiles[(index + step + profiles.length) % profiles.length].id;
+    drawProfileName();
+  }
+  function drawProfileName() {
+    const profile = GameRecords.profiles.find(profile => profile.id === browsedProfileId);
+    ScreenText.show(profile.name, 'static', { variant: 'lobby-mode-title' });
+    announcement.textContent = profile.name;
+  }
+  const selectProfileButton = actionButton(hint('right', 'SELECT'), selectBrowsedProfile);
+  const createProfileButton = actionButton(hint('left', 'CREATE'), () => {
+    if (canEditMenu()) startNameEdit('create');
+  });
+  const profileBrowse = browseHint(direction =>
+    actionButton(arrow(direction), () => {
+      if (canEditMenu()) browseProfile(direction === 'down' ? 1 : -1);
+    }, `Browse profiles ${direction}`));
+
+  function showProfileBrowser() {
+    setEdgeItems(profileActions, [createProfileButton, profileBrowse, selectProfileButton]);
+    drawProfileName();
+  }
+  function openProfiles() {
+    if (view !== 'home' || !canEditMenu() || nameEdit) return;
+    if (profileMode) return closeProfiles();
+    cancelHold();
+    profileMode = true;
+    browsedProfileId = GameRecords.activeProfileId;
+    delete document.documentElement.dataset.piScreen;
+    if (GameMenu.gameMode === 'PI CODE') GameButtons.setKeypad(false);
+    lobbyBottom.hidden = true;
+    profileActions.hidden = false;
+    showProfileBrowser();
+  }
+  function closeProfiles() {
+    profileMode = false;
+    profileActions.hidden = true;
+    lobbyBottom.hidden = false;
+    applyModeLayout();
+    drawHomeOptions();
+    playHomeSequence();
+  }
+  function restoreProfile(settingId) {
+    loadSettings();
+    settingsIndex = settingId ? Math.max(0, visibleSettings().findIndex(setting => setting.id === settingId)) : 0;
+    settingsTop = 0;
+    ThemeManager.loadProfile();
+    themeIndex = ThemeManager.themes.indexOf(ThemeManager.current);
+    runnerIndex = profileRunnerIndex();
+    GameAudio.loadProfile();
+    CrtEffect.configure({ enabled: displayPreference('crt', false), curvatureEnabled: displayPreference('curvature', false) });
+    const glow = SETTINGS_MENU.rows.find(row => row.id === 'glow');
+    const enabled = settingsValue(glow) === 'ON';
+    if (GRAPHICS_CONFIG.glowEnabled !== enabled) {
+      GRAPHICS_CONFIG.glowEnabled = enabled;
+      document.dispatchEvent(new Event('glow-change'));
+    }
+    Platformer.invalidate();
+    if (view === 'home') Platformer.enterRunner(runners[runnerIndex], 'home');
+    else applyModeLayout();
+  }
+  function selectBrowsedProfile() {
+    if (!canEditMenu()) return;
+    const previousId = GameRecords.activeProfileId;
+    if (!GameRecords.selectProfile(browsedProfileId)) {
+      announcement.textContent = 'COULD NOT SELECT PROFILE';
+      return;
+    }
+    if (previousId !== browsedProfileId) restoreProfile();
+    closeProfiles();
+  }
+  function startNameEdit(kind) {
+    if (nameEdit) return;
+    const input = element('input', 'profile-name-input');
+    input.type = 'text';
+    input.maxLength = GameRecords.profileNameLimit;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.enterKeyHint = 'done';
+    input.setAttribute('aria-label', kind === 'create' ? 'New profile name' : 'Rename profile');
+    input.value = kind === 'rename' ? GameRecords.profileName : '';
+    input.addEventListener('keydown', event => {
+      if (event.isComposing || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.key === 'Enter' || (event.key === 'ArrowRight' &&
+          input.selectionStart === input.value.length && input.selectionEnd === input.value.length)) {
+        event.preventDefault();
+        applyNameEdit();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        cancelNameEdit();
+      }
+    });
+    input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+    nameEdit = { kind, input };
+    if (kind === 'create') {
+      ScreenText.clear();
+      profileEditor.hidden = false;
+      profileEditor.append(input);
+      setEdgeItems(profileActions, [actionButton(hint('left', 'CANCEL'), cancelNameEdit),
+        actionButton(hint('right', 'APPLY'), applyNameEdit)]);
+    } else {
+      drawSettings();
+    }
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+  function endNameEdit() {
+    const { kind, input } = nameEdit;
+    input.remove();
+    nameEdit = undefined;
+    profileEditor.hidden = true;
+    if (kind === 'rename') drawSettings();
+    return kind;
+  }
+  function cancelNameEdit() {
+    if (!nameEdit) return;
+    if (endNameEdit() === 'create') showProfileBrowser();
+  }
+  function applyNameEdit() {
+    if (!nameEdit) return;
+    const { kind, input } = nameEdit;
+    if (!input.value.trim()) {
+      input.setAttribute('aria-invalid', 'true');
+      announcement.textContent = 'ENTER A PROFILE NAME';
+      input.focus({ preventScroll: true });
+      return;
+    }
+    const saved = kind === 'create' ? GameRecords.createProfile(input.value) : GameRecords.renameProfile(input.value);
+    if (!saved) {
+      announcement.textContent = 'COULD NOT SAVE PROFILE';
+      return;
+    }
+    endNameEdit();
+    if (kind === 'create') {
+      restoreProfile();
+      closeProfiles();
+    }
+    announcement.textContent = GameRecords.profileName;
+  }
   function buildHomeOptions() {
     const directions = { runner: 'left', scores: 'up', settings: 'down', play: 'right' };
     for (const side of ['top', 'bottom']) {
       const row = lobbyControls.querySelector(`.lobby-${side}`);
-      const { offset, gap, fontSize, columns, justify, items } = LOBBY_UI[side];
+      const { offset, fontSize, items } = LOBBY_UI[side];
       row.style.setProperty('--lobby-row-offset', offset);
-      Object.assign(row.style, { gap, fontSize, gridAutoColumns: columns, justifyContent: justify });
-      row.replaceChildren(...items.map(({ id, label, align }) => {
-        const node = ['highscore', 'coins', 'profile'].includes(id) ? element('span', 'camera-hint') : hint(directions[id], label);
+      if (fontSize) row.style.setProperty('--edge-font-size', fontSize);
+      setEdgeItems(row, items.map(({ id, label }) => {
+        const node = id === 'profile' ? actionButton(element('span', 'camera-hint'), openProfiles) :
+          directions[id] ? hint(directions[id], label) : element('span', 'camera-hint');
         node.classList.add(`lobby-item-${id}`);
         if (id === 'highscore') {
           lobbyHighscoreLabel = element('span', '');
-          lobbyHighscoreName = label;
           node.append(icon('led-star'), lobbyHighscoreLabel);
         } else if (id === 'coins') {
           const coinIcon = icon('hud-coin');
@@ -458,12 +769,11 @@
         } else if (id === 'profile') {
           const profileIcon = element('span', 'lobby-profile-icon');
           profileIcon.setAttribute('aria-hidden', 'true');
-          node.append(profileIcon, element('span', 'lobby-profile-name', GameRecords.profileName || 'PLAYER 1'));
-          node.setAttribute('aria-label', GameRecords.profileName || 'PLAYER 1');
+          node.firstElementChild.append(profileIcon, element('span', 'lobby-profile-name', GameRecords.profileName));
+          node.setAttribute('aria-label', GameRecords.profileName);
         }
-        node.style.justifySelf = align;
         return node;
-      }));
+      }), LOBBY_UI[side]);
     }
   }
   buildHomeOptions();
@@ -471,10 +781,9 @@
   function drawHomeOptions() {
     if (lobbyHighscoreLabel) {
       const best = number.format(GameRecords.highscore);
-      const text = lobbyHighscoreName ? `${lobbyHighscoreName} ${best}` : best;
-      if (lobbyHighscoreLabel.textContent !== text) {
-        lobbyHighscoreLabel.textContent = text;
-        lobbyHighscoreLabel.parentElement.setAttribute('aria-label', `${lobbyHighscoreName || 'Highscore'} ${best}`);
+      if (lobbyHighscoreLabel.textContent !== best) {
+        lobbyHighscoreLabel.textContent = best;
+        lobbyHighscoreLabel.parentElement.setAttribute('aria-label', `Highscore ${best}`);
       }
     }
     const coinBalance = number.format(GameRecords.coins);
@@ -483,15 +792,18 @@
       coinValue.textContent = coinBalance;
       coinValue.parentElement.setAttribute('aria-label', `Coins ${coinBalance}`);
     }
-    const profileName = GameRecords.profileName || 'PLAYER 1';
+    const profileName = GameRecords.profileName;
     const profileValue = lobbyControls.querySelector('.lobby-profile-name');
     if (profileValue) {
       profileValue.textContent = profileName;
-      profileValue.parentElement.setAttribute('aria-label', profileName);
+      profileValue.closest('button').setAttribute('aria-label', profileName);
     }
+    const mode = lobbyControls.querySelector('.lobby-item-mode');
+    if (mode) mode.textContent = GameMenu.gameMode;
     delete footer.dataset.view;
     footer.hidden = true;
     lobbyControls.hidden = false;
+    scheduleEdgeFit();
   }
 
   function prepareHome({ welcome = false } = {}) {
@@ -512,10 +824,11 @@
     if (document.documentElement.dataset.piScreen === 'home') playHomeSequence();
   });
   function playHomeSequence({ welcome = false } = {}) {
+    if (profileMode) return;
     if (GameMenu.gameMode === 'PI CODE') {
       if (welcome) drawHomeOptions();
       document.documentElement.dataset.piScreen = 'home';
-      const steps = [{ ...LOBBY_UI.modeTitle, text: 'PI CODE', variant: 'lobby-mode-title' },
+      const steps = [modeTitle(),
         { ...LOBBY_UI.pressToStart, variant: 'lobby-press-play' }];
       if (landscape.matches) steps.push({ ...LOBBY_UI.holdToPractice,
         text: document.querySelector('#pi-rotate-guide'), variant: 'lobby-press-play' });
@@ -523,7 +836,7 @@
       return;
     }
     const steps = [
-      { ...LOBBY_UI.modeTitle, variant: 'lobby-mode-title' },
+      modeTitle(),
       { ...LOBBY_UI.pressToStart, variant: 'lobby-press-play' },
       { ...LOBBY_UI.holdToPractice, variant: 'lobby-press-play' }
     ];
@@ -533,6 +846,9 @@
     } else {
       ScreenText.playSequence(steps);
     }
+  }
+  function modeTitle() {
+    return { ...LOBBY_UI.modeTitle, text: GameMenu.gameMode, subtitle: livesLabel(GameMenu.lives), variant: 'lobby-mode-title' };
   }
 
   const draw = { home: prepareHome, settings: drawSettings, characters: drawCharacters, themes: drawThemes,
@@ -546,6 +862,10 @@
     playHomeSequence(options);
   }
   function go(target, outgoing = view) {
+    if (view === 'themes' && target !== 'themes' && !ThemeManager.owns(ThemeManager.current)) {
+      ThemeManager.loadProfile();
+      themeIndex = ThemeManager.themes.indexOf(ThemeManager.current);
+    }
     cancelHold();
     clearTimeout(settingsDescriptionTimer);
     clearTimeout(settingsIndicatorTimer);
@@ -560,6 +880,9 @@
       Platformer.setPracticeTempo(0);
     }
     delete document.documentElement.dataset.piScreen;
+    if (target === 'highscores' && outgoing !== 'statistics') {
+      scoreBoardIndex = scoreBoards.findIndex(board => board.mode === GameMenu.gameMode && board.lives === GameMenu.lives);
+    }
     selectPanel(outgoing, target);
     draw[target]();
     MenuCamera.move(target, () => {
@@ -588,7 +911,10 @@
     cancelAnimationFrame(frame);
     ring?.removeAttribute('data-holding');
     ring?.style.removeProperty('--hold-progress');
-    if (label) label.textContent = normalLabel;
+    if (label && label.textContent !== normalLabel) {
+      label.textContent = normalLabel;
+      scheduleEdgeFit();
+    }
     activeHold = undefined;
   }
 
@@ -607,7 +933,10 @@
     const held = { direction, action, view, ring, label, normalLabel: label?.textContent, startedAt: performance.now() };
     activeHold = held;
     ring?.setAttribute('data-holding', '');
-    if (label && action.label) label.textContent = action.label;
+    if (label && action.label) {
+      label.textContent = action.label;
+      scheduleEdgeFit();
+    }
     function tick(now) {
       const progress = Math.max(0, Math.min(1, (now - held.startedAt) / action.duration));
       ring?.style.setProperty('--hold-progress', progress);
@@ -618,6 +947,12 @@
   }
 
   document.addEventListener('game-button-release', ({ detail: { color, cancelled } }) => {
+    if (pendingNameEdit?.color === color) {
+      const { kind } = pendingNameEdit;
+      pendingNameEdit = undefined;
+      if (!cancelled && canEditMenu()) startNameEdit(kind);
+      return;
+    }
     const held = activeHold;
     if (!held || held.direction !== directions[color]) return;
     if (cancelled) cancelHold();
@@ -629,6 +964,7 @@
     const direction = directions[color];
     if (!direction) return;
     cancelHold();
+    pendingNameEdit = undefined;
     if (GameSession.phase === 'practice-result') {
       if (direction === 'right') {
         startPractice();
@@ -640,6 +976,17 @@
       return;
     }
     GameLights.standby(standbyIdleSeconds);
+    if (nameEdit) {
+      if (direction === 'right') applyNameEdit();
+      else if (direction === 'left') cancelNameEdit();
+      return;
+    }
+    if (profileMode) {
+      if (direction === 'left') pendingNameEdit = { color, kind: 'create' };
+      else if (direction === 'right') selectBrowsedProfile();
+      else browseProfile(direction === 'down' ? 1 : -1);
+      return;
+    }
     if (view === 'home' && direction === 'right' && GameMenu.gameMode === 'PI CODE') {
       // Finish dispatching the menu press before accepting the first decimal.
       queueMicrotask(menuHolds.home.right.tap);
@@ -660,11 +1007,28 @@
       } else {
         const setting = rows[settingsIndex];
         if (setting.type === 'placeholder') return;
+        if (setting.type === 'rename') {
+          if (direction === 'right') pendingNameEdit = { color, kind: 'rename' };
+          return;
+        }
         if (setting.type === 'confirm') {
           if (direction === 'right' && !settingsConfirmed) {
             beginHold(direction, {
               duration: setting.holdMs,
               hold: () => {
+                if (setting.id === 'deleteProfile') {
+                  if (!GameRecords.deleteProfile()) {
+                    announcement.textContent = 'COULD NOT DELETE PROFILE';
+                    return;
+                  }
+                  restoreProfile(setting.id);
+                } else if (setting.id === 'resetUnlocks') {
+                  if (!GameRecords.resetUnlocks()) {
+                    announcement.textContent = 'COULD NOT RESET UNLOCKS';
+                    return;
+                  }
+                  restoreProfile(setting.id);
+                }
                 settingsConfirmed = true;
                 lightSettingsIndicators();
                 drawSettings();
@@ -693,6 +1057,11 @@
           if (setting.id === 'gameMode') {
             applyModeLayout();
           }
+        } else if (setting.type === 'level') {
+          const level = Math.max(0, Math.min(setting.max, settingsValue(setting) + step));
+          settingsSelections.set(setting, level);
+          savePreference(setting.id, level);
+          if (setting === dimLights) applyDimLights();
         } else {
           GameAudio.setVolume(setting.channel, GameAudio.getVolume(setting.channel) + step);
           if (setting.preview) GameAudio.tone(color);
@@ -707,35 +1076,40 @@
       else if (direction === 'up' || direction === 'down') setRunnerIndex(direction === 'down' ? 1 : -1);
       else if (direction === 'right') {
         const runner = runners[runnerIndex];
-        if (!unlockedRunners.has(runner.id)) {
-          if (!GameRecords.spendCoins(runner.price || 0)) {
+        if (!ownsRunner(runner.id)) {
+          const cost = runner.price || 0;
+          if (GameRecords.coins < cost) {
             announcement.textContent = 'NOT ENOUGH COINS';
             return;
           }
-          unlockedRunners.add(runner.id);
-          try { localStorage.setItem('nopeustesti.unlockedRunners', JSON.stringify([...unlockedRunners])); } catch {}
+          if (!GameRecords.unlockRunner(runner.id, cost)) {
+            announcement.textContent = 'COULD NOT SAVE UNLOCK';
+            return;
+          }
           drawCharacters();
           announcement.textContent = `${runner.name} UNLOCKED`;
           return;
         }
-        try { localStorage.setItem(characterKey, runner.id); } catch {}
+        GameRecords.setPreference('runner', runner.id);
         go('home');
       }
     } else if (view === 'themes') {
-      if (direction === 'right') go('characters');
+      if (direction === 'right') {
+        const theme = ThemeManager.themes[themeIndex];
+        if (ThemeManager.owns(theme)) go('characters');
+        else if (GameRecords.coins < theme.price) announcement.textContent = 'NOT ENOUGH COINS';
+        else if (!GameRecords.unlockTheme(theme.id, theme.price)) announcement.textContent = 'COULD NOT SAVE UNLOCK';
+        else {
+          ThemeManager.select(theme.id);
+          drawThemes();
+          announcement.textContent = `${theme.name} UNLOCKED`;
+        }
+      }
       else if (direction === 'left') go('home');
       else if (direction === 'up' || direction === 'down') setThemeIndex(direction === 'down' ? 1 : -1);
     } else if (view === 'highscores') {
-      if (direction === 'down' && scoresCanScrollDown) {
-        scoresTop++;
-        drawHighscores();
-      } else if (direction === 'up' && scoresTop > 0) {
-        scoresTop--;
-        drawHighscores();
-      } else if (direction === 'down') {
-        scoresTop = 0;
-        go('home');
-      } else if (direction === 'up') go('statistics');
+      if (direction === 'left' || direction === 'right') changeScoreBoard(direction === 'left' ? -1 : 1);
+      else navigateScores(direction);
     } else if (view === 'statistics') {
       if (direction === 'left') go('home');
       else if (direction === 'down') go('highscores');
@@ -765,7 +1139,7 @@
       const setting = SETTINGS_MENU.rows.find(row => row.id === 'bpmIndicator');
       return settingsSelections.get(setting) ?? setting?.defaultOn ?? false;
     },
-    get blocksInput() { return blocksInput(); },
+    get blocksInput() { return blocksInput() || profileMode || Boolean(nameEdit); },
     startupComplete() {
       startingUp = false;
       Platformer.setVisible(true);

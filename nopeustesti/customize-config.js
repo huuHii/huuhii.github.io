@@ -4,12 +4,11 @@ const CUSTOMIZE_CONFIG = {
   runner: {
     padding: '7.5cqh 8.75cqh 6cqh',
     nameSize: '10.5cqh', descriptionSize: '5.6cqh', priceSize: '6.225cqh',
-    nameTop: '22%', descriptionTop: '36%', priceTop: '49%',
-    navSize: '6.125cqh'
+    detailsTop: '17%', detailsGap: '1.8cqh'
   },
   themes: {
     padding: '7.5cqh 8.75cqh 6cqh',
     nameSize: '15cqh', priceSize: '6.225cqh',
-    nameTop: '38%', priceTop: '51%', navSize: '6.125cqh'
+    detailsTop: '33%', detailsGap: '3cqh'
   }
 };

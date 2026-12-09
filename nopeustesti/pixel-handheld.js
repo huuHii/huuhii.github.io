@@ -1,4 +1,4 @@
-function drawFrameStamp(side, radius, bands, outsideColor) {
+function drawFrameStamp(side, radius, bands, outsideColor, hue, saturation, brightness) {
   const stamp = document.createElement('canvas');
   stamp.width = stamp.height = side;
   const brush = stamp.getContext('2d');
@@ -22,32 +22,70 @@ function drawFrameStamp(side, radius, bands, outsideColor) {
       brush.fillRect(x, y, 1, 1);
     }
   }
+  // Color the small reusable stamp before filling the screen-sized canvas.
+  if (hue !== undefined || brightness !== 1) {
+    const image = brush.getImageData(0, 0, side, side);
+    const { data } = image;
+    const angle = (((hue ?? 0) % 360 + 360) % 360) / 30;
+    const tones = [0, 8, 4].map(offset => {
+      const k = (offset + angle) % 12;
+      return .5 - .5 * saturation * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    });
+    for (let i = 0; i < data.length; i += 4) {
+      if (!data[i + 3]) continue;
+      if (hue !== undefined) {
+        const gray = (.2126 * data[i] + .7152 * data[i + 1] + .0722 * data[i + 2]) / 255;
+        const offset = Math.max(0, gray * 2 - 1);
+        const weight = 1 - Math.abs(gray * 2 - 1);
+        for (let channel = 0; channel < 3; channel++) {
+          data[i + channel] = 255 * brightness * (offset + weight * tones[channel]);
+        }
+      } else {
+        for (let channel = 0; channel < 3; channel++) data[i + channel] *= brightness;
+      }
+    }
+    brush.putImageData(image, 0, 0);
+  }
   return stamp;
 }
 
 // Reuse the stamp while the artwork radius is the same and tile its edges.
-function createPixelFrame(element, config) {
-  const bands = config.stripes.flatMap(stripe => Array(Math.max(0, Math.round(stripe.width))).fill(stripe));
+function createPixelFrame(element, config, includeStripe = () => true, brightnessProperty = '--shell-brightness') {
+  const bands = config.stripes.flatMap((stripe, index) =>
+    Array(Math.max(0, Math.round(stripe.width))).fill(includeStripe(index) ? stripe : null));
   const baseRadius = Math.max(0, Math.round(config.radius));
   const baseSide = 2 * Math.max(1, baseRadius, bands.length) + 4;
   const ctx = element.getContext('2d');
   let stamp;
-  let stampRadius;
+  let stampKey;
+  let drawnGeometry;
+  let lastFit;
   function pixelAt(shortSide, artworkScale) {
     const scale = Math.min(1, shortSide / 270);
     const preferred = Math.max(1, Math.round(config.pixelSize * scale));
     return Math.min(preferred * artworkScale, shortSide / baseSide);
   }
   function fit(width, height, artworkScale, minimumRadius = 0) {
+    lastFit = [width, height, artworkScale, minimumRadius];
     const pixel = pixelAt(Math.min(width, height), artworkScale);
     const w = Math.round(width / pixel);
     const h = Math.round(height / pixel);
     const radius = Math.max(baseRadius, Math.min(Math.round(minimumRadius / pixel), Math.floor((Math.min(w, h) - 4) / 2)));
+    const frame = { inset: bands.length * pixel, innerRadius: Math.max(0, radius - bands.length) * pixel };
+    const theme = ThemeManager.current;
+    const dim = parseFloat(document.documentElement.style.getPropertyValue(brightnessProperty) || '100') / 100;
+    const appearance = `${radius}/${theme.id}/${dim}`;
+    const geometry = `${w}/${h}/${appearance}`;
+    if (geometry === drawnGeometry) return frame;
+    drawnGeometry = geometry;
     const corner = Math.max(1, radius, bands.length);
     const side = 2 * corner + 4;
-    if (radius !== stampRadius) {
-      stamp = drawFrameStamp(side, radius, bands, config.outsideColor);
-      stampRadius = radius;
+    if (appearance !== stampKey) {
+      const hue = theme.deviceHue === undefined ? Number.parseFloat(theme.frameHue) || undefined : theme.deviceHue;
+      const rimBrightness = config === PIXEL_HANDHELD_CONFIG.screenFrame ? theme.screenFrameBrightness ?? 1 : 1;
+      const saturation = hue === null ? 0 : .85 * (theme.screenFrameSaturation ?? 1);
+      stamp = drawFrameStamp(side, radius, bands, config.outsideColor, hue, saturation, dim * rimBrightness);
+      stampKey = appearance;
     }
     element.width = w;
     element.height = h;
@@ -69,10 +107,14 @@ function createPixelFrame(element, config) {
         ctx.drawImage(stamp, corner, sy, n, corner, x, y, n, corner);
       }
     }
-    return { inset: bands.length * pixel, innerRadius: Math.max(0, radius - bands.length) * pixel };
+    return frame;
   }
   fit.insetAt = (shortSide, artworkScale) => bands.length * pixelAt(shortSide, artworkScale);
+  const refresh = () => { if (lastFit) fit(...lastFit); };
+  document.addEventListener('game-theme-change', refresh);
+  document.addEventListener('dim-lights-change', refresh);
   return fit;
 }
-const fitScreenFrame = createPixelFrame(document.querySelector('.screen-rim'), PIXEL_HANDHELD_CONFIG.screenFrame);
+const fitScreenFrame = createPixelFrame(document.querySelector('.screen-rim'), PIXEL_HANDHELD_CONFIG.screenFrame, index => index >= 2, '--screen-frame-brightness');
+const fitScreenOuterBorders = createPixelFrame(document.querySelector('.screen-rim-outer'), PIXEL_HANDHELD_CONFIG.screenFrame, index => index < 2);
 const fitOuterBorder = createPixelFrame(document.querySelector('.shell-rim'), PIXEL_HANDHELD_CONFIG.outerBorder);

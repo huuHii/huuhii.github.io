@@ -19,7 +19,7 @@ const SCREEN_UI_LAYOUT = {
   scoreFontSize: 25,
   mainTextVerticalOffset: 5, // Positive moves down.
   bottomFont: ARICONDENSED_FONT,
-  bottomFontSize: 7.5,
+  bottomFontSize: 6.225,
   bottomIconSize: 1, // relative to the bottom font size
   letterSpacing: 0.08
 };

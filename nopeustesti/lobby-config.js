@@ -27,30 +27,26 @@ const LOBBY_UI = {
   paddingBottom: 6,
   version: 'v' + new URL(document.getElementById('game-build').src).searchParams.get('v'),
   practiceHoldLabel: 'PRACTICE',
-  // Items appear in array order. Set align to start, center, or end within each slot.
+  // Minimum spacing between edge items, as a percentage of the row width.
+  edgeItemGap: 2,
+  // Items appear in array order.
   top: {
     offset: '0cqh', // additional offset from the top padding
-    gap: '0cqh',
     fontSize: '6.225cqh',
-    columns: 'max-content',
-    justify: 'center',
     items: [
-      { id: 'coins', label: '', align: 'start' },
-      { id: 'highscore', label: '', align: 'center' },
-      { id: 'profile', label: 'PLAYER 1', align: 'end' },
+      { id: 'profile' },
+      { id: 'coins' },
+      { id: 'mode' },
+      { id: 'highscore' }
     ]
   },
   bottom: {
     offset: '0cqh', // additional offset from the bottom padding
-    gap: '2.5cqh',
-    fontSize: '6.225cqh',
-    columns: 'minmax(0, 1fr)',
-    justify: 'stretch',
     items: [
-      { id: 'runner', label: 'CUSTOMIZE', align: 'start' },
-      { id: 'settings', label: 'SETTINGS', align: 'center' },
-      { id: 'scores', label: 'HIGHSCORES', align: 'center' },
-      { id: 'play', label: 'PLAY', align: 'end' }
+      { id: 'runner', label: 'CUSTOMIZE' },
+      { id: 'settings', label: 'SETTINGS' },
+      { id: 'scores', label: 'HIGHSCORES' },
+      { id: 'play', label: 'PLAY' }
     ]
   }
 };

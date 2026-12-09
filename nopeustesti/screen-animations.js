@@ -88,14 +88,14 @@ const SCREEN_ANIMATIONS = {
     symbol.setAttribute('aria-hidden', 'true');
     return symbol;
   }
-  function show(content, name = 'scroll-loop', { restart = true, icon = null, variant = 'main', speed: entrySpeed, onComplete: complete = null } = {}) {
+  function show(content, name = 'scroll-loop', { restart = true, icon = null, subtitle, variant = 'main', speed: entrySpeed, onComplete: complete = null } = {}) {
     sequence = null; // Switching views cancels any pending sequence transition.
     onComplete = complete;
     if (!SCREEN_ANIMATIONS[name]) throw new Error(`Unknown screen animation: ${name}`);
     const changed = animation !== name;
     stopScroll();
     // Consecutive scores share the same centered text node, even across digit widths.
-    if (!changed && name === 'static' && typeof content === 'string' && !icon &&
+    if (!changed && name === 'static' && typeof content === 'string' && !icon && !subtitle &&
         message.dataset.typography === variant && copy?.childNodes.length === 1 &&
         copy.firstChild.nodeType === Node.TEXT_NODE) {
       copy.firstChild.data = content;
@@ -128,6 +128,11 @@ const SCREEN_ANIMATIONS = {
       copy.classList.add('screen-main-metric');
       copy.prepend(makeIcon(icon));
     }
+    if (subtitle) {
+      copy.classList.add('scroll-loop-with-subtitle');
+      copy.append(subtitle.cloneNode(true));
+      message.setAttribute('aria-label', `${message.getAttribute('aria-label')}, ${subtitle.textContent}`);
+    }
     track.replaceChildren(copy);
     message.replaceChildren(track);
     if (name === 'static') {
@@ -141,8 +146,8 @@ const SCREEN_ANIMATIONS = {
     showStep({ steps, repeatFrom, onLoopStart, index: 0 });
   }
   function showStep(next) {
-    const { text, holdSeconds, variant, speed } = next.steps[next.index];
-    show(text, 'scroll-stop', { variant, speed });
+    const { text, holdSeconds, subtitle, variant, speed } = next.steps[next.index];
+    show(text, 'scroll-stop', { subtitle, variant, speed });
     sequence = { ...next, holdSeconds, elapsed: 0 };
     scheduleTick();
   }

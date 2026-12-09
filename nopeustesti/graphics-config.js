@@ -1,8 +1,6 @@
 function displayPreference(id, fallback) {
-  try {
-    const saved = localStorage.getItem('nopeustesti.settings.' + id);
-    if (saved === 'true' || saved === 'false') return saved === 'true';
-  } catch {}
+  const saved = GameRecords.preference('settings.' + id);
+  if (saved === 'true' || saved === 'false') return saved === 'true';
   return fallback;
 }
 const glowOverride = new URLSearchParams(location.search).get('glow');

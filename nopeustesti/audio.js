@@ -10,17 +10,13 @@ const GAME_AUDIO = {
 };
 (() => {
   const disabledForComparison = new URLSearchParams(location.search).get('audio') === '0';
-  const volumeKey = 'nopeustesti.audio';
   const channels = ['clackVolume', 'beepVolume', 'sfxVolume'];
+  const defaultVolumes = Object.fromEntries(channels.map(channel => [channel, GAME_AUDIO[channel]]));
   function applyVolume(channel, value) {
     if (channels.includes(channel) && Number.isFinite(value)) {
       GAME_AUDIO[channel] = Math.max(0, Math.min(GAME_AUDIO.maxVolume, value));
     }
   }
-  try {
-    const saved = JSON.parse(localStorage.getItem(volumeKey));
-    for (const channel of channels) applyVolume(channel, saved?.[channel]);
-  } catch {}
   let context;
   let pendingResume;
   let activeTone = null;
@@ -31,6 +27,20 @@ const GAME_AUDIO = {
   const bytes = new Map();
   const buffers = new Map();
   let clackGain;
+  function updateClackGain() {
+    if (clackGain?.context && clackGain.context === context) {
+      clackGain.gain.value = GAME_AUDIO.clackVolume / GAME_AUDIO.maxVolume;
+    }
+  }
+  function loadProfile() {
+    let saved;
+    try { saved = JSON.parse(GameRecords.preference('audio')); } catch {}
+    for (const channel of channels) {
+      applyVolume(channel, Number.isFinite(saved?.[channel]) ? saved[channel] : defaultVolumes[channel]);
+    }
+    updateClackGain();
+  }
+  loadProfile();
   function prepareClackGain(audioContext) {
     if (clackGain?.context !== audioContext) {
       clackGain = audioContext.createGain();
@@ -223,12 +233,11 @@ const GAME_AUDIO = {
       if (activeTone) { activeTone.stop(); activeTone = null; }
     },
     getVolume: channel => GAME_AUDIO[channel],
+    loadProfile,
     setVolume(channel, value) {
       applyVolume(channel, value);
-      if (channel === 'clackVolume' && clackGain && clackGain.context === context) {
-        clackGain.gain.value = GAME_AUDIO.clackVolume / GAME_AUDIO.maxVolume;
-      }
-      try { localStorage.setItem(volumeKey, JSON.stringify(Object.fromEntries(channels.map(key => [key, GAME_AUDIO[key]])))); } catch {}
+      if (channel === 'clackVolume') updateClackGain();
+      GameRecords.setPreference('audio', JSON.stringify(Object.fromEntries(channels.map(key => [key, GAME_AUDIO[key]]))));
     }
   };
 })();

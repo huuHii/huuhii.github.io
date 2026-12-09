@@ -282,6 +282,7 @@ function fitLayout() {
   if (display.width === lastDisplay[0] && display.height === lastDisplay[1] && artworkScale === lastDisplay[2]) return;
   lastDisplay = [display.width, display.height, artworkScale];
   const frame = fitScreenFrame(display.width, display.height, artworkScale);
+  fitScreenOuterBorders(display.width, display.height, artworkScale);
   housing.style.setProperty('--screen-inset', `${frame.inset}px`);
   housing.style.setProperty('--glass-radius', `${frame.innerRadius}px`);
   const glassHeight = display.height - 2 * frame.inset;

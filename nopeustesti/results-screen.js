@@ -6,8 +6,8 @@ const RESULTS_SCREEN = {
   title: { text: 'SPEEDTEST RESULTS', casing: 'upper', entrySeconds: 0.45, fontSize: '8.25cqh', gapAboveScore: '2cqh' },
   score: { fontSize: '25cqh', verticalOffset: '5cqh' },
   milestone: { casing: 'upper', revealSeconds: 0.2, fontSize: '6.75cqh', gapBelowScore: '2cqh' },
-  details: { fontSize: '6.225cqh', itemGap: '25cqh', continueGap: '5cqh', widthsPerSecond: 0.32 },
-  continue: { fontSize: '6.225cqh', iconGap: '1.625cqh', entryDelaySeconds: 0.15, entrySeconds: 0.3 },
+  details: { itemGap: '25cqh', continueGap: '5cqh', widthsPerSecond: 0.32 },
+  continue: { entryDelaySeconds: 0.15, entrySeconds: 0.3 },
   countUp: {
     pointsPerSecond: 60,
     minSeconds: 1,
@@ -22,8 +22,8 @@ const PI_RESULTS_SCREEN = {
   title: { text: 'PI CODE RESULTS', casing: 'upper', fontSize: '8.25cqh', gapAboveScore: '2cqh' },
   score: { fontSize: '25cqh', verticalOffset: '5cqh' },
   decimal: { label: 'Decimal', revealSeconds: 0.2, fontSize: '6.75cqh', gapBelowScore: '2cqh' },
-  details: { timeLabel: 'Time', fontSize: '6.225cqh', continueGap: '5cqh' },
-  continue: { fontSize: '6.225cqh', iconGap: '1.625cqh', entryDelaySeconds: 0.15, entrySeconds: 0.3 }
+  details: { timeLabel: 'Time', continueGap: '5cqh' },
+  continue: { entryDelaySeconds: 0.15, entrySeconds: 0.3 }
 };
 
 // Shared results screen
@@ -51,10 +51,7 @@ const ResultsScreen = (() => {
       'milestone-size': subtitle.fontSize,
       'milestone-gap': subtitle.gapBelowScore,
       'milestone-reveal': `${subtitle.revealSeconds}s`,
-      'details-size': details.fontSize,
       'footer-gap': details.continueGap,
-      'continue-size': continueControl.fontSize,
-      'continue-gap': continueControl.iconGap,
       'continue-delay': `${continueControl.entryDelaySeconds}s`,
       'continue-entry': `${continueControl.entrySeconds}s`
     })) section.style.setProperty(`--results-${property}`, value);

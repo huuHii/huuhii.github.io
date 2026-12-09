@@ -1,70 +1,202 @@
 const GameRecords = (() => {
   const key = 'nopeustesti.records.v1';
-  const coinsKey = 'nopeustesti.coins';
+  const profileDataVersion = 2;
+  const profileNameLimit = 20;
   const count = value => Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
-  let savedCoins = 0, pendingCoins = 0;
-  function coinBalance() {
-    try { savedCoins = count(Number(localStorage.getItem(coinsKey))); } catch {}
-    return savedCoins + pendingCoins;
+  function read(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
   }
-  let saved, oldHighscore, profileName;
-  try {
-    profileName = localStorage.getItem('nopeustesti.profileName')?.trim();
-    oldHighscore = count(Number(localStorage.getItem('nopeustesti.highscore')));
-    saved = JSON.parse(localStorage.getItem(key));
-  } catch {}
-  const profile = profileName || HIGHSCORES_MENU.defaultProfileName;
-  const totals = { runs: 0, score: 0, totalTaps: 0, totalTimeMs: 0, totalDeaths: 0 };
-  for (const metric of Object.keys(totals)) totals[metric] = count(saved?.totals?.[metric]);
-  const entries = Array.isArray(saved?.entries) ? saved.entries.filter(entry =>
+  function parse(value) {
+    try { return JSON.parse(value); } catch { return null; }
+  }
+  function statistics(saved) {
+    return Object.fromEntries(['runs', 'score', 'totalTaps', 'totalTimeMs', 'totalDeaths']
+      .map(metric => [metric, count(saved?.[metric])]));
+  }
+  function newProfile(name) {
+    return profileData({ id: crypto.getRandomValues(new Uint32Array(4)).join('-'), name });
+  }
+  function runnerUnlocks(value) {
+    return Array.isArray(value) ? [...new Set(value.filter(id => typeof id === 'string'))] : [];
+  }
+  function profileData(profile) {
+    return {
+      ...profile, preferences: profile.preferences ?? {}, totals: statistics(profile.totals),
+      coins: count(profile.coins), unlockedRunners: runnerUnlocks(profile.unlockedRunners),
+      unlockedThemes: runnerUnlocks(profile.unlockedThemes)
+    };
+  }
+  const cleanName = name => name.trim().slice(0, profileNameLimit);
+  const defaultProfileName = HIGHSCORES_MENU.defaultProfileName;
+  const saved = parse(read(key));
+  const firstProfile = profileData({
+    id: 'player-1', name: read('nopeustesti.profileName')?.trim() || defaultProfileName
+  });
+  let profiles = Array.isArray(saved?.profiles) && saved.profiles.length
+    ? saved.profiles.map(profileData)
+    : [firstProfile];
+  let activeProfileId = profiles.some(profile => profile.id === saved?.activeProfileId)
+    ? saved.activeProfileId : profiles[0].id;
+  const activeProfile = () => profiles.find(profile => profile.id === activeProfileId);
+  if (!saved?.profileDataVersion) {
+    const profile = activeProfile();
+    profile.totals = statistics(saved?.totals);
+    for (const id of ['theme', 'runner', 'audio', 'settings.gameMode', 'settings.piHints', 'settings.lives',
+      'settings.bpmIndicator', 'settings.crt', 'settings.curvature', 'settings.glow', 'settings.practiceSpeed']) {
+      const value = read('nopeustesti.' + id);
+      if (value !== null) profile.preferences[id] = value;
+    }
+  }
+  if ((saved?.profileDataVersion ?? 0) < profileDataVersion) {
+    const profile = activeProfile();
+    profile.coins = count(Number(read('nopeustesti.coins')));
+    profile.unlockedRunners = runnerUnlocks(parse(read('nopeustesti.unlockedRunners')));
+    for (const player of profiles) {
+      const selectedRunner = player.preferences.runner;
+      if (selectedRunner && !player.unlockedRunners.includes(selectedRunner)) player.unlockedRunners.push(selectedRunner);
+    }
+  }
+
+  const savedEntries = Array.isArray(saved?.entries) ? saved.entries.filter(entry =>
     Number.isFinite(entry?.score) && entry.score >= 0 &&
     (entry.profile === null || typeof entry.profile === 'string') &&
     (entry.date === null || (typeof entry.date === 'string' && Number.isFinite(Date.parse(entry.date))))
-  ) : [];
-  // The old save contained a score only. Keep it without inventing a name or a date.
+  ).map(entry => ({
+    ...entry,
+    mode: entry.mode || HIGHSCORES_MENU.legacyMode,
+    lives: entry.lives || 1,
+    profileId: entry.profileId ?? (!saved?.profiles && entry.profile === firstProfile.name ? firstProfile.id : undefined)
+  })) : [];
+  const oldHighscore = count(Number(read('nopeustesti.highscore')));
   if (!Array.isArray(saved?.entries) && oldHighscore > 0) {
-    entries.push({ score: oldHighscore, profile: null, date: null });
+    savedEntries.push({ score: oldHighscore, profile: null, profileId: firstProfile.id, date: null,
+      mode: HIGHSCORES_MENU.legacyMode, lives: 1 });
   }
-  function rank() {
-    entries.sort((a, b) => b.score - a.score || (b.date || '').localeCompare(a.date || ''));
-    entries.length = Math.min(entries.length, HIGHSCORES_MENU.entryLimit);
+  const compareScores = (a, b) => b.score - a.score || (b.date || '').localeCompare(a.date || '');
+  const seenScores = new Set();
+  const entries = savedEntries.sort(compareScores).filter(entry => {
+    const identity = entry.profileId ? ['id', entry.profileId] : ['legacy', entry.profile];
+    const scoreKey = JSON.stringify([entry.mode, entry.lives, ...identity]);
+    if (seenScores.has(scoreKey)) return false;
+    seenScores.add(scoreKey);
+    return true;
+  });
+  function rank(mode, lives) {
+    return entries.filter(entry => entry.mode === mode && entry.lives === lives)
+      .sort(compareScores);
   }
-  rank();
-
-  return {
-    get coins() { return coinBalance(); },
-    get profileName() { return profile; },
-    addCoins(amount) {
-      pendingCoins += count(amount);
-      const balance = coinBalance();
-      try {
-        localStorage.setItem(coinsKey, String(balance));
-        savedCoins = balance;
-        pendingCoins = 0;
-      } catch {}
-      return balance;
-    },
-    spendCoins(amount) {
-      const cost = count(amount);
-      const balance = coinBalance();
-      if (balance < cost) return false;
-      try { localStorage.setItem(coinsKey, String(balance - cost)); } catch { return false; }
-      savedCoins = balance - cost;
-      pendingCoins = 0;
+  function persist(nextProfiles = profiles, nextActiveId = activeProfileId) {
+    try {
+      localStorage.setItem(key, JSON.stringify({
+        entries, profiles: nextProfiles, activeProfileId: nextActiveId, profileDataVersion
+      }));
       return true;
+    } catch { return false; }
+  }
+  function updateProfiles(nextProfiles, nextActiveId) {
+    if (!persist(nextProfiles, nextActiveId)) return false;
+    profiles = nextProfiles;
+    activeProfileId = nextActiveId;
+    return true;
+  }
+  function resolveName(entry) {
+    return profiles.find(profile => profile.id === entry.profileId)?.name ?? entry.profile;
+  }
+
+  function unlock(field, id, amount) {
+    const profile = activeProfile();
+    if (profile[field].includes(id)) return true;
+    const cost = count(amount);
+    if (profile.coins < cost) return false;
+    const updated = { ...profile, coins: profile.coins - cost, [field]: [...profile[field], id] };
+    return updateProfiles(profiles.map(player => player === profile ? updated : player), profile.id);
+  }
+  return {
+    get coins() { return activeProfile().coins; },
+    get highscore() {
+      return entries.reduce((best, entry) =>
+        entry.profileId === activeProfileId ? Math.max(best, entry.score) : best, 0);
     },
-    get highscore() { return entries[0]?.score ?? 0; },
-    get entries() { return entries.slice(); },
-    get statistics() { return { ...totals, averageScore: totals.runs ? totals.score / totals.runs : 0 }; },
-    saveRun({ score, taps, timeMs }) {
-      entries.push({ score, profile, date: new Date().toISOString() });
-      rank();
-      totals.runs++;
-      totals.score += score;
-      totals.totalTaps += taps;
-      totals.totalTimeMs += count(timeMs);
+    get profileName() { return activeProfile().name; },
+    get activeProfileId() { return activeProfileId; },
+    get profiles() { return profiles.map(({ id, name }) => ({ id, name })); },
+    profileNameLimit,
+    preference(id) { return activeProfile().preferences[id] ?? null; },
+    setPreference(id, value) {
+      activeProfile().preferences[id] = String(value);
+      persist();
+    },
+    selectProfile(id) {
+      return profiles.some(profile => profile.id === id) &&
+        (id === activeProfileId || updateProfiles(profiles, id));
+    },
+    createProfile(value) {
+      const name = cleanName(value);
+      if (!name) return false;
+      const profile = newProfile(name);
+      return updateProfiles([...profiles, profile], profile.id);
+    },
+    renameProfile(value) {
+      const name = cleanName(value);
+      if (!name) return false;
+      return updateProfiles(profiles.map(profile =>
+        profile.id === activeProfileId ? { ...profile, name } : profile), activeProfileId);
+    },
+    deleteProfile() {
+      const remaining = profiles.filter(profile => profile.id !== activeProfileId);
+      if (!remaining.length) remaining.push(newProfile(defaultProfileName));
+      const previousEntries = entries.slice();
+      entries.forEach((entry, index) => {
+        if (entry.profileId === activeProfileId) entries[index] = { ...entry, profile: activeProfile().name };
+      });
+      if (updateProfiles(remaining, remaining[0].id)) return true;
+      entries.splice(0, entries.length, ...previousEntries);
+      return false;
+    },
+    addCoins(amount) {
+      const profile = activeProfile();
+      profile.coins += count(amount);
+      persist();
+      return profile.coins;
+    },
+    ownsRunner(id) { return activeProfile().unlockedRunners.includes(id); },
+    unlockRunner(id, amount) { return unlock('unlockedRunners', id, amount); },
+    ownsTheme(id) { return activeProfile().unlockedThemes.includes(id); },
+    unlockTheme(id, amount) { return unlock('unlockedThemes', id, amount); },
+    resetUnlocks() {
+      const profile = activeProfile();
+      const preferences = { ...profile.preferences };
+      delete preferences.runner;
+      if (profile.unlockedThemes.includes(preferences.theme)) delete preferences.theme;
+      const updated = { ...profile, preferences, unlockedRunners: [], unlockedThemes: [] };
+      return updateProfiles(profiles.map(player => player === profile ? updated : player), profile.id);
+    },
+    leaderboard(mode, lives) {
+      return rank(mode, lives).slice(0, HIGHSCORES_MENU.entryLimit)
+        .map(entry => ({ ...entry, profile: resolveName(entry) }));
+    },
+    get statistics() {
+      const totals = activeProfile().totals;
+      return { ...totals, averageScore: totals.runs ? totals.score / totals.runs : 0 };
+    },
+    saveLife({ mode, lives, score, taps, timeMs, final }) {
+      const profile = activeProfile();
+      const personalBest = entries.findIndex(entry =>
+        entry.profileId === profile.id && entry.mode === mode && entry.lives === lives);
+      if (personalBest < 0 || score > entries[personalBest].score) {
+        const entry = { mode, lives, score, profile: profile.name, profileId: profile.id, date: new Date().toISOString() };
+        if (personalBest < 0) entries.push(entry);
+        else entries[personalBest] = entry;
+      }
+      const totals = profile.totals;
       totals.totalDeaths++;
-      try { localStorage.setItem(key, JSON.stringify({ entries, totals })); } catch {}
+      if (final) {
+        totals.runs++;
+        totals.score += score;
+        totals.totalTaps += taps;
+        totals.totalTimeMs += count(timeMs);
+      }
+      persist();
     }
   };
 })();
