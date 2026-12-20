@@ -16,7 +16,7 @@
     justify: topBar.justifyContent
   })) runBar.style.setProperty('--game-bar-' + name, value);
   let phase = 'idle', practice = false, score = 0, bpm = 0;
-  let startingScore = 0, beats = 0, queue = [], lastColor = null;
+  let beats = 0, queue = [], lastColor = null;
   const plannedColors = [];
   let beatTimer = null, clockTimer = null, session = 0, nextBeat = 0;
   let recoveryTimer = null;
@@ -43,7 +43,8 @@
     Platformer.previewPi(expected, score);
     showPi();
   }
-  let mode, initialLives, lifeMode, lives = 0, resumeAt = 0;
+  let mode, pace, tempo, peakBpm;
+  let initialLives, lifeMode, lives = 0, resumeAt = 0;
   let runStartedAt = 0, taps = 0, cueAudio = false;
   let practiceTempo;
   function element(className, value) {
@@ -67,6 +68,7 @@
     runBar.replaceChildren();
     for (const item of topBar.items) {
       if (item.id === 'bpm' && (pi || !GameMenu.bpmIndicator)) continue;
+      if (item.id === 'lives' && !lifeMode) continue;
       const node = element('game-metric');
       const text = element('');
       if (item.fontSize) node.style.fontSize = item.fontSize;
@@ -82,7 +84,7 @@
       node.append(text);
       runBar.append(node);
       barItems.set(item.id, { text, label: item.label });
-      if (item.id === 'lives' && lifeMode) {
+      if (item.id === 'lives') {
         const hearts = element('game-hearts');
         hearts.setAttribute('role', 'img');
         node.append(hearts);
@@ -96,8 +98,8 @@
   function renderLives(result = false) {
     const item = barItems.get('lives');
     if (!item?.hearts) return;
-    const count = result ? GameMenu.lives : lives;
-    item.text.textContent = result ? GameMenu.lives + ' LIVES' : item.label;
+    const count = result ? initialLives : lives;
+    item.text.textContent = result ? `${count} ${count === 1 ? 'LIFE' : 'LIVES'}` : item.label;
     item.hearts.replaceChildren(...Array.from({ length: count }, () => icon('led-heart')));
     item.hearts.setAttribute('aria-label', result ? `${count} lives` : `${count} remaining`);
   }
@@ -188,23 +190,23 @@
     if (!pi && cueAudio) GameAudio.gameOver();
     ScreenText.clear();
     const timeMs = failedAt - runStartedAt;
-    lives--;
+    if (lifeMode) lives--;
+    const final = lives === 0;
     if (!practice) {
-      GameRecords.saveLife({ mode, lives: initialLives - lives, score, taps, timeMs, final: lives === 0 });
+      GameRecords.saveLife({ mode, pace: pace?.id, lives: pi ? initialLives - lives : initialLives,
+        score, taps, timeMs, final });
     }
-    if (lifeMode) {
-      renderLives();
-      if (lives > 0) {
-        phase = 'recovering';
-        queue.length = plannedColors.length = 0;
-        if (!pi) beats--; // Replace the interrupted cue at its original tempo.
-        const delay = Math.max(0, GAME_RULES.lifeRecoverySeconds * 1000);
-        Platformer.trip(delay);
-        if (!pi) GameLights.gameOver(() => {});
-        resumeAt = failedAt + delay;
-        scheduleResume();
-        return;
-      }
+    if (lifeMode) renderLives();
+    if (!final) {
+      phase = 'recovering';
+      queue.length = plannedColors.length = 0;
+      if (!pi) beats--; // Replace the interrupted cue.
+      const delay = Math.max(0, GAME_RULES.lifeRecoverySeconds * 1000);
+      Platformer.trip(delay);
+      if (!pi) GameLights.gameOver(() => {});
+      resumeAt = failedAt + delay;
+      scheduleResume();
+      return;
     }
     phase = 'ending';
     clearTimeout(clockTimer);
@@ -232,7 +234,7 @@
         piDisplay.hidden = true;
         delete document.documentElement.dataset.piScreen;
         const result = pi ? { score, decimal: '#' + (score + 1) + ' = ' + expected, timeMs }
-          : { score, speed: Math.round(bpm), timeMs };
+          : { mode, pace: pace?.title, score, speed: Math.round(peakBpm), timeMs };
         GameMenu.showRunResults(result, continueToLobby);
       }, revealMs);
       recoveryTimer = setTimeout(recoverRunner, Math.max(tripMs, revealMs));
@@ -263,7 +265,7 @@
       lastColor = candidates[Math.floor(Math.random() * candidates.length)];
       plannedColors.push(lastColor);
       const ahead = plannedColors.length;
-      Platformer.planBeat(beats + ahead, lastColor, score + queue.length + ahead, startingScore + beats + ahead);
+      Platformer.planBeat(beats + ahead, GameButtons.actionColor(lastColor), score + queue.length + ahead, beats + ahead);
     }
   }
   function planObstacleCues() {
@@ -275,18 +277,21 @@
     // maxLateBeeps excludes the current beep: 0 requires clearing each before the next.
     if (queue.length > GAME_RULES.maxLateBeeps) { fail(); return; }
     const started = beatObserver && performance.now();
-    bpm = GameRules.bpmAt(startingScore + beats);
+    // Apply a confirmed checkpoint when the next cue takes over the beat timeline.
+    const tempoChanged = tempo.confirmScore?.(score, beats);
+    bpm = tempo.bpmAt(beats);
+    peakBpm = Math.max(peakBpm, bpm);
     const scheduledBeat = nextBeat;
-    nextBeat += 60000 / GameRules.bpmAt(startingScore + beats + 1);
-    const followingBeatMs = 60000 / GameRules.bpmAt(startingScore + beats + 2);
+    nextBeat += 60000 / tempo.bpmAt(beats + 1);
+    const followingBeatMs = 60000 / tempo.bpmAt(beats + 2);
     if (resuming) {
-      Platformer.startRun(scheduledBeat, nextBeat, beats + 1, followingBeatMs, startingScore);
+      Platformer.startRun(scheduledBeat, nextBeat, beats + 1, followingBeatMs, tempo.bpmAt);
     } else if (!beats) {
-      Platformer.startRun(scheduledBeat, nextBeat, undefined, followingBeatMs, startingScore);
+      Platformer.startRun(scheduledBeat, nextBeat, undefined, followingBeatMs, tempo.bpmAt);
       ScreenText.show('GO!', 'static');
       if (!practice) tickClock();
     } else {
-      Platformer.beat(scheduledBeat, nextBeat, followingBeatMs);
+      Platformer.beat(scheduledBeat, nextBeat, followingBeatMs, tempoChanged);
     }
     planColors(1);
     const color = plannedColors.shift();
@@ -294,7 +299,7 @@
     const litAt = performance.now();
     GameButtons.setLit(color, true);
     queue.push(color);
-    if (cueAudio) GameAudio.tone(color);
+    if (cueAudio) GameAudio.tone(GameButtons.toneColor(color));
     Platformer.cueLit(litAt);
     beats++;
     renderFooter();
@@ -306,23 +311,25 @@
     }, Math.max(0, nextBeat - performance.now()));
     beatObserver?.({ scheduledMs: scheduledBeat, startMs: started, endMs: performance.now() });
   }
-  function start(isPractice, selectedScore = 0) {
+  function start(isPractice, selectedScore = 0, selectedPace) {
     if (window.GameSession.blocksMenu || GameMenu.blocksInput ||
-      GameMenu.current !== (isPractice ? 'practice' : 'home')) return;
+      GameMenu.current !== (isPractice || selectedPace ? 'practice' : 'home')) return;
     leave();
-    mode = isPractice ? 'CLASSIC' : GameMenu.gameMode;
+    mode = isPractice ? 'PRACTICE' : GameMenu.gameMode;
+    pace = selectedPace;
     pi = mode === 'PI CODE';
     GameMenu.prepareForGame(isPractice);
     practice = isPractice;
-    lives = initialLives = practice ? 1 : GameMenu.lives;
-    lifeMode = lives > 1;
-    startingScore = isPractice ? selectedScore : 0;
+    lives = initialLives = practice ? 0 : GameMenu.lives;
+    lifeMode = lives > 0;
+    const startingScore = isPractice ? selectedScore : 0;
     score = startingScore;
     beats = 0;
     taps = 0;
     lastColor = null;
     plannedColors.length = 0;
-    bpm = GameRules.bpmAt(startingScore);
+    tempo = GameRules.createTempo(mode, pace, startingScore);
+    peakBpm = bpm = tempo.bpmAt(0);
     phase = 'ready';
     if (!practice) {
       prepareRunBar();
@@ -368,7 +375,7 @@
       }
     });
   }
-  document.addEventListener('game-start-request', () => start(false));
+  document.addEventListener('game-start-request', event => start(false, 0, event.detail?.pace));
   document.addEventListener('practice-start-request', event => start(true, event.detail.startingSpeed));
   document.addEventListener('coins-collected', event => {
     renderBarItem('coins', GameRecords.addCoins(event.detail.count));
@@ -394,7 +401,7 @@
     if (!queue.length) return;
     if (event.detail.color !== queue[0]) { fail(); return; }
     queue.shift();
-    Platformer.act(event.detail.color, beats - queue.length);
+    Platformer.act(GameButtons.actionColor(event.detail.color), beats - queue.length);
     score++;
     if (!skipHitScoreDisplay) ScreenText.show(String(score), 'static', { variant: 'score' });
   });

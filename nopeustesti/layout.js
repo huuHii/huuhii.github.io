@@ -29,14 +29,15 @@ const GAME_LAYOUT = {
   bolts: { inset: 5, size: { landscape: 8, portrait: 9 } } // Percent of the shorter shell edge.
 };
 
-function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order, artworkScale) {
+function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order, artworkScale, gamepad) {
   const { width, height } = stageRect;
   const short = Math.min(width, height);
   const keypad = order.length === 10 ? GAME_LAYOUT.keypad : null;
   const screenConfig = keypad ? keypad.screen : cfg.screen;
   const controls = keypad || cfg.buttons;
-  const cols = keypad ? 3 : mode === 'landscape' ? 4 : 2;
-  const rows = keypad ? 4 : mode === 'landscape' ? 1 : 3;
+  const diamond = mode === 'portrait' && !gamepad;
+  const cols = keypad ? 3 : diamond ? 2 : 4;
+  const rows = keypad ? 4 : diamond ? 3 : 1;
   const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
   const percent = (base, value) => base * (clamp(value, 0, 100) / 100);
   const minGap = Math.min(GAME_LAYOUT.minGap, short / 40);
@@ -148,7 +149,6 @@ function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order, artwor
   const sprite = GAME_LAYOUT.arrowSprite;
   const faceWidth = sprite.width - 2 * sprite.gutter;
   const faceAspect = keypad ? keypad.aspect : arrows ? (sprite.height - 2 * sprite.gutter) / faceWidth : 1;
-  const diamond = mode === 'portrait';
   const spreadX = diamond ? Math.max(1, cfg.buttons.horizontalSpread) : 1;
   const spreadY = diamond ? Math.max(0, cfg.buttons.verticalSpread) : 1;
   // Fit the visible faces. Their transparent glow gutters can extend outside the hit targets.
@@ -265,7 +265,8 @@ function fitLayout() {
   const buttons = Array.from(pad.children).filter(button => !button.hidden);
   if (!buttons.length) return;
   const layout = fitHandheld(stageRect, shellBounds, rim, mode, GAME_LAYOUT[mode],
-    pad.dataset.preset === 'arrows-v1', buttons.map(button => button.dataset.color), artworkScale);
+    pad.dataset.preset === 'arrows-v1', buttons.map(button => button.dataset.control), artworkScale,
+    root.hasAttribute('data-gamepad'));
   if (!layout) return;
   const { display, controls, keys, size, keyHeight, boltInset, boltSize } = layout;
   pad.style.setProperty('--arrow-gutter', `${layout.gutter}px`);
@@ -275,7 +276,7 @@ function fitLayout() {
     for (const name of ['width', 'height', 'left', 'top']) element.style[name] = `${bounds[name]}px`;
   }
   for (const button of buttons) {
-    const [x, y] = keys[button.dataset.color];
+    const [x, y] = keys[button.dataset.control];
     Object.assign(button.style, { left: x + 'px', top: y + 'px', width: size + 'px', height: keyHeight + 'px' });
   }
 

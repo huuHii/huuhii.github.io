@@ -70,7 +70,14 @@ const SCREEN_ANIMATIONS = {
     const messageRect = message.getBoundingClientRect();
     screenWidth = screenRect.width;
     if (!screenWidth) return;
-    const textWidth = copy.getBoundingClientRect().width;
+    const fitWidth = copy.hasAttribute('data-fit-width');
+    if (fitWidth) copy.style.fontSize = '';
+    let textWidth = copy.getBoundingClientRect().width;
+    const availableWidth = messageRect.width * 0.88; // Leave 6% on each side.
+    if (fitWidth && textWidth > availableWidth) {
+      copy.style.fontSize = `${99 * availableWidth / textWidth}%`;
+      textWidth = copy.getBoundingClientRect().width;
+    }
     const gap = screenWidth * (settings.gap || 0) / 100;
     cycle = textWidth + gap || 1;
     start = screenRect.right - messageRect.left + screenWidth * 0.1;
@@ -88,7 +95,7 @@ const SCREEN_ANIMATIONS = {
     symbol.setAttribute('aria-hidden', 'true');
     return symbol;
   }
-  function show(content, name = 'scroll-loop', { restart = true, icon = null, subtitle, variant = 'main', speed: entrySpeed, onComplete: complete = null } = {}) {
+  function show(content, name = 'scroll-loop', { restart = true, icon = null, subtitle, variant = 'main', fitWidth = false, speed: entrySpeed, onComplete: complete = null } = {}) {
     sequence = null; // Switching views cancels any pending sequence transition.
     onComplete = complete;
     if (!SCREEN_ANIMATIONS[name]) throw new Error(`Unknown screen animation: ${name}`);
@@ -117,6 +124,7 @@ const SCREEN_ANIMATIONS = {
     const parts = Array.isArray(content) ? content : [content];
     copy = document.createElement('span');
     copy.className = 'scroll-loop-copy';
+    if (fitWidth) copy.setAttribute('data-fit-width', '');
     if (content instanceof HTMLTemplateElement) {
       copy.append(content.content.firstElementChild.cloneNode(true));
       message.setAttribute('aria-label', copy.textContent.trim().replace(/\s+/g, ' '));
@@ -146,8 +154,8 @@ const SCREEN_ANIMATIONS = {
     showStep({ steps, repeatFrom, onLoopStart, index: 0 });
   }
   function showStep(next) {
-    const { text, holdSeconds, subtitle, variant, speed } = next.steps[next.index];
-    show(text, 'scroll-stop', { subtitle, variant, speed });
+    const { text, holdSeconds, subtitle, variant, speed, fitWidth } = next.steps[next.index];
+    show(text, 'scroll-stop', { subtitle, variant, speed, fitWidth });
     sequence = { ...next, holdSeconds, elapsed: 0 };
     scheduleTick();
   }

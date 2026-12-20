@@ -4,6 +4,13 @@ const DIM_LIGHTS = {
   screenFrameDarknessPercent: 90 // 0 keeps the frame fully bright, 100 matches the shell
 };
 
+// Cycle each position in R/Y/G/B order, swapping the final pair first.
+function buttonColourOrders(remaining = ['R', 'Y', 'G', 'B']) {
+  if (remaining.length === 2) return [remaining.slice().reverse().join('/'), remaining.join('/')];
+  return remaining.flatMap(first =>
+    buttonColourOrders(remaining.filter(value => value !== first)).map(rest => first + '/' + rest));
+}
+
 const SETTINGS_MENU = {
   title: 'SETTINGS',
   topPadding: 'var(--led-padding-top)',
@@ -20,8 +27,10 @@ const SETTINGS_MENU = {
       label: 'GAME MODE',
       id: 'gameMode',
       type: 'choice',
-      options: ['CLASSIC', 'PI CODE']
+      options: ['SPRINT', 'MARATHON', 'ENDURANCE', 'PI CODE']
     },
+    { label: 'LIVES', id: 'marathonLives', mode: 'MARATHON', type: 'choice', options: ['1', '2', '3'], defaultValue: '2' },
+    { label: 'LIVES', id: 'enduranceLives', mode: 'ENDURANCE', type: 'choice', options: ['1', '2', '3'], defaultValue: '2' },
     {
       label: 'HINTS',
       id: 'piHints',
@@ -30,7 +39,7 @@ const SETTINGS_MENU = {
       defaultOn: true,
       description: 'Shows the next obstacle as a hint before you enter the digit.'
     },
-    { label: 'LIVES', id: 'lives', type: 'choice', options: ['1', '2', '3'] },
+    { label: 'LIVES', id: 'lives', mode: 'PI CODE', type: 'choice', options: ['1', '2', '3'] },
     { label: 'BEEP VOLUME', channel: 'beepVolume', preview: true },
     { label: 'CLICK VOLUME', channel: 'clackVolume' },
     { label: 'SFX VOLUME', channel: 'sfxVolume', previewEffect: 'coin' },
@@ -41,6 +50,20 @@ const SETTINGS_MENU = {
       type: 'toggle',
       defaultOn: false,
       description: 'Shows a beats per minute indicator during gameplay.'
+    },
+    {
+      label: 'BUTTON LAYOUT',
+      id: 'buttonLayout',
+      type: 'choice',
+      options: ['ARROWS', 'UP/DOWN/B/A', 'DOWN/UP/B/A', 'B/DOWN/UP/A', 'ROUND'],
+      defaultValue: 'UP/DOWN/B/A'
+    },
+    {
+      label: 'BUTTON COLOURS',
+      id: 'buttonColours',
+      type: 'choice',
+      options: buttonColourOrders(),
+      defaultValue: 'R/Y/B/G'
     },
     { label: 'CRT EFFECT', id: 'crt', type: 'toggle', defaultOn: false },
     { label: 'SCREEN CURVATURE', id: 'curvature', type: 'toggle', defaultOn: false },

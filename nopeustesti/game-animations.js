@@ -8,10 +8,9 @@ const GAME_LIGHT_ANIMATIONS = {
   }
 };
 (() => {
-  const colors = GameButtons.colorsInOrder;
   let timers = [];
   let standbyTimer = null;
-  function all(lit) { colors.forEach(color => GameButtons.setLit(color, lit)); }
+  function all(lit) { GameButtons.colorsInOrder.forEach(color => GameButtons.setLit(color, lit)); }
   function cancel() {
     timers.forEach(clearTimeout);
     timers = [];
@@ -28,6 +27,7 @@ const GAME_LIGHT_ANIMATIONS = {
       const stepMs = stepSeconds * 1000;
       let index = 0;
       function lightNext() {
+        const colors = GameButtons.colorsInOrder;
         const color = colors[index];
         GameButtons.setLit(color, true);
         const last = index === colors.length - 1;
@@ -47,6 +47,7 @@ const GAME_LIGHT_ANIMATIONS = {
     ready(durationSeconds, done) {
       cancel();
       const ms = durationSeconds * 1000;
+      const colors = GameButtons.colorsInOrder;
       colors.forEach((color, i) => after(ms * i / colors.length, () => GameButtons.setLit(color, true)));
       after(ms, () => { all(false); done(); });
     },

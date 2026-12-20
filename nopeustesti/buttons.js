@@ -1,5 +1,8 @@
 /* Track holds and lights independently of the artwork used to render them. */
 (() => {
+  // Original color IDs identify controls for gameplay and menu events, independently of paint.
+  const palette = { R: 'red', Y: 'yellow', B: 'blue', G: 'green' };
+  const toneOrder = ['red', 'yellow', 'blue', 'green'];
   const arrowColors = { left: 'red', down: 'yellow', up: 'blue', right: 'green' };
   const numpadDigits = {
     Numpad7: '1', Numpad8: '2', Numpad9: '3',
@@ -7,14 +10,12 @@
     Numpad1: '7', Numpad2: '8', Numpad3: '9', Numpad0: '0'
   };
   const shortcuts = {
-    red: ['ArrowLeft', 'A', 'Z'],
-    yellow: ['ArrowDown', 'S', 'X'],
-    blue: ['ArrowUp', 'W', 'C'],
-    green: ['ArrowRight', 'D', 'V']
+    red: ['ArrowLeft', 'A'],
+    yellow: ['ArrowDown', 'S'],
+    blue: ['ArrowUp', 'W'],
+    green: ['ArrowRight', 'D']
   };
-  const shortcutColors = new Map(Object.entries(shortcuts).flatMap(([color, keys]) =>
-    keys.map(key => [key.toLowerCase(), color])
-  ));
+  const shortcutColors = new Map();
   const { arrowPreset: preset, arrowPresets } = BUTTON_CONFIG;
   const config = arrowPresets[preset];
   const pad = document.querySelector('.button-pad');
@@ -29,32 +30,42 @@
     image.src = src;
     return image;
   }
-  function mountArrows(button, direction) {
-    const mirrored = direction === 'right';
-    const base = `assets/arrow-buttons-v1/${mirrored ? 'left' : direction}`;
+  function mountFace(button, direction, layout, signal) {
+    const letter = config.gamepadOrders[layout] ? { left: 'b', right: 'a' }[direction] : null;
+    const round = layout === 'ROUND' || Boolean(letter);
+    const mirrored = !round && direction === 'right';
+    const folder = 'assets/buttons/round-buttons-v1';
+    const base = round ? folder + '/round' : `assets/buttons/arrow-buttons-v1/${mirrored ? 'left' : direction}`;
+    const unlit = base + (round ? '-button-unlit.png' : '-button.png');
+    button.setAttribute('aria-label', letter ? letter.toUpperCase() : round ? button.dataset.color :
+      direction[0].toUpperCase() + direction.slice(1));
     const art = document.createElement('span');
     art.className = 'arrow-art';
     art.classList.toggle('is-mirrored', mirrored);
     art.setAttribute('aria-hidden', 'true');
     function updateFaceTheme() {
       const { deviceHue } = ThemeManager.current;
-      const hue = deviceHue ?? config.buttonHue[direction];
+      const hue = deviceHue ?? config.buttonHue[button.dataset.color];
       const tint = deviceHue === null ? 'grayscale(1)'
-        : `hue-rotate(${hue}deg) saturate(${config.buttonSaturation[direction]})`;
+        : `hue-rotate(${hue}deg) saturate(${config.buttonSaturation[button.dataset.color]})`;
       art.style.setProperty('--arrow-face-color', tint);
     }
     updateFaceTheme();
-    document.addEventListener('game-theme-change', updateFaceTheme);
+    document.addEventListener('game-theme-change', updateFaceTheme, { signal });
     const cap = document.createElement('span');
     cap.className = 'arrow-cap';
     const litFace = sprite(`${base}-button-lit.png`, 'arrow-lit');
-    const updateMask = () => { litFace.style.mask = GRAPHICS_CONFIG.glowEnabled ? 'none' : `url(${base}-button.png) center bottom / contain no-repeat`; };
+    const updateMask = () => { litFace.style.mask = GRAPHICS_CONFIG.glowEnabled ? 'none' : `url(${unlit}) center bottom / contain no-repeat`; };
     updateMask();
-    document.addEventListener('glow-change', updateMask);
-    cap.append(sprite(`${base}-button.png`), litFace);
+    document.addEventListener('glow-change', updateMask, { signal });
+    cap.append(sprite(unlit, 'arrow-unlit'), litFace);
+    if (letter) {
+      cap.append(sprite(folder + '/unlit-' + letter + '.png', 'arrow-unlit'),
+        sprite(folder + '/lit-' + letter + '.png', 'arrow-lit'));
+    }
     art.append(sprite(`${base}-backframe.png`, 'arrow-backframe'), cap,
       sprite(`${base}-frontframe.png`, 'arrow-frontframe'));
-    button.append(art);
+    button.replaceChildren(art);
     return animateCap(cap, config, lit => { art.dataset.lit = String(lit); });
   }
   function mountKeycap(button, digit) {
@@ -201,14 +212,15 @@
     button.type = 'button';
     button.className = digit ? 'game-button keycap' : 'game-button';
     button.hidden = digit;
+    button.dataset.control = color;
     button.dataset.color = color;
     const label = arrows ? slot : color;
     button.setAttribute('aria-label', label[0].toUpperCase() + label.slice(1));
     button.setAttribute('aria-keyshortcuts', digit ? slot : shortcuts[color].join(' '));
-    const renderArt = digit ? mountKeycap(button, slot) : arrows ? mountArrows(button, slot) : mountLegacy(button, color);
+    const renderArt = digit ? mountKeycap(button, slot) : arrows ? null : mountLegacy(button, color);
     const state = { color, button, renderArt, lit: false, accepted: false, holds: new Set() };
     states.set(color, state);
-    render(state);
+    if (renderArt) render(state);
     pad.append(button);
     button.addEventListener('pointerdown', event => {
       if (event.button !== 0) return;
@@ -255,8 +267,44 @@
   });
   window.addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+  let faceListeners;
+  let colors = config.order.map(slot => arrows ? arrowColors[slot] : slot);
   window.GameButtons = {
-    get colorsInOrder() { return [...states.keys()].filter(key => !digits.includes(key)); },
+    get colorsInOrder() { return [...colors]; },
+    get isGamepad() { return document.documentElement.hasAttribute('data-gamepad'); },
+    get gamepadOrder() { return this.isGamepad ? config.gamepadOrders[document.documentElement.dataset.buttonLayout] : null; },
+    actionColor(color) { return this.isGamepad ? config.gamepadActions[color] : color; },
+    toneColor(control) { return toneOrder[colors.indexOf(control)] ?? control; },
+    setLayout(layout, colourOrder) {
+      const paints = colourOrder.split('/').map(code => palette[code]);
+      if (document.documentElement.dataset.buttonLayout === layout && pad.dataset.colours === colourOrder) return;
+      pad.dataset.colours = colourOrder;
+      document.documentElement.dataset.buttonLayout = layout;
+      faceListeners?.abort();
+      faceListeners = new AbortController();
+      const gamepadOrder = arrows && config.gamepadOrders[layout];
+      document.documentElement.toggleAttribute('data-gamepad', Boolean(gamepadOrder));
+      const order = gamepadOrder || config.order;
+      colors = order.map(slot => arrows ? arrowColors[slot] : slot);
+      shortcutColors.clear();
+      const keypadStart = states.get('1').button;
+      order.forEach((slot, index) => {
+        const color = colors[index];
+        const state = states.get(color);
+        const keys = [...shortcuts[color], 'ZXCV'[index]];
+        for (const key of keys) shortcutColors.set(key.toLowerCase(), color);
+        state.button.setAttribute('aria-keyshortcuts', keys.join(' '));
+        if (arrows) {
+          state.button.dataset.color = paints[index];
+          state.renderArt = mountFace(state.button, slot, layout, faceListeners.signal);
+          state.renderedLit = undefined;
+          render(state);
+        }
+        if (pad.moveBefore) pad.moveBefore(state.button, keypadStart);
+        else pad.insertBefore(state.button, keypadStart);
+      });
+      update();
+    },
     setKeypad(enabled) {
       releaseAll();
       pad.toggleAttribute('data-keypad', enabled);

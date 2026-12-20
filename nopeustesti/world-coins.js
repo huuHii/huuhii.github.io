@@ -2,8 +2,8 @@ const WorldCoins = (() => {
   const config = COINS_CONFIG;
   const poses = PLAYER_ANIMATION_SETTINGS.actions;
 
-  function gap(speedPosition) {
-    return Math.max(config.gap.minBeats, config.gap.minSeconds * GameRules.bpmAt(speedPosition) / 60);
+  function gap(bpm) {
+    return Math.max(config.gap.minBeats, config.gap.minSeconds * bpm / 60);
   }
 
   function createPlanner(random) {
@@ -16,7 +16,7 @@ const WorldCoins = (() => {
     function countBetween([min, max]) {
       return min + Math.floor(random() * (max - min + 1));
     }
-    function start(beat, color, score, speedPosition) {
+    function start(beat, color, score, speedPosition, bpmAt) {
       const { milestone, randomPickup } = config;
       const major = milestone.every > 0 && score % milestone.every === 0;
       const band = config.scoreBands.reduce((found, rule) =>
@@ -26,20 +26,20 @@ const WorldCoins = (() => {
         random() < randomPickup.singleChance ? 1 : countBetween(randomPickup.stringCount);
       const offset = count === 1 ? config.singleOffsets[poses[color].lane ? 'lane' : 'center']
         : random() < config.offbeatStartChance ? 1 : 0.5;
-      if (!major && beat + offset - lastPickup < gap(speedPosition)) return;
+      if (!major && beat + offset - lastPickup < gap(bpmAt(speedPosition))) return;
       // Leave the next hundred enough room to begin on its own cue.
       if (!major && milestone.every > 0) {
         const untilMilestone = milestone.every - score % milestone.every;
         const nextStart = beat + untilMilestone + 0.5;
         const lastPosition = beat + offset + (count - 1) * 0.5;
-        if (lastPosition + gap(speedPosition + untilMilestone) > nextStart) return;
+        if (lastPosition + gap(bpmAt(speedPosition + untilMilestone)) > nextStart) return;
       }
       return { remaining: count, offset, curve: major && random() < milestone.curveChance };
     }
 
-    function next(beat, color, score, speedPosition) {
+    function next(beat, color, score, speedPosition, bpmAt) {
       if (!config.enabled) return;
-      if (!trail) trail = start(beat, color, score, speedPosition);
+      if (!trail) trail = start(beat, color, score, speedPosition, bpmAt);
       if (!trail) return;
       const pose = poses[color];
       const depth = PLATFORMER_LAYOUT.lanes[pose.lane ?? 'center'];

@@ -5,10 +5,16 @@ const PLATFORMER_SETTINGS = {
     stopSeconds: 1.05,
     piMinStopDistance: 0.7 // screen widths for the step-based Pi world
   },
+  timingTravel: {
+    graceBeats: 0.22, // room for an on-beat press before the scene starts braking
+    brakeBeats: 0.18, // ease through a crawl toward the unconfirmed action line
+    speedSmoothingBeats: 0.20, // how quickly travel speed adjusts after a press
+    maxRate: 1.25 // limit catch-up speed relative to the cue clock
+  },
   timingCamera: {
     maxRight: 0.12, // fraction of display width at the runner's center lane
-    maxLeft: 0.25,
-    warningLeft: 0.3, // offscreen offset at the maximum allowed backlog
+    maxLeft: 0.10,
+    warningLeft: 0.15, // keep the runner visible even at the maximum backlog
     earlyPressBeats: 0.5, // response time for the full right shift
     optimalPressBeats: 1, // response time for the default position
     latePressBeats: 1.5, // response time for the full left shift

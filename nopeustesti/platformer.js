@@ -2,9 +2,18 @@
 const Platformer = (() => {
   const canvas = document.querySelector('.platformer-scene');
   const context = canvas.getContext('2d');
+  // Keep the menu runners above the text inside the existing CRT HUD.
+  const runnerLayer = document.createElement('div');
+  runnerLayer.className = 'menu-runner-layer';
+  runnerLayer.setAttribute('aria-hidden', 'true');
+  document.querySelector('.crt-hud').append(runnerLayer);
+  const runnerCanvas = document.createElement('canvas');
+  const runnerContext = runnerCanvas.getContext('2d');
+  runnerLayer.append(runnerCanvas);
   let menuMove;
   const groundMode = new URLSearchParams(location.search).get('ground') ?? 'objects';
   const testCssGround = groundMode === 'css' || groundMode === 'compare' || groundMode === 'objects';
+  const groundTileWidth = 128; // matches the repeating texture in .scrolling-ground-test
   let groundStrip, groundMotion, groundUntil = 0;
   let sceneryPlan;
   const scenery = new Map();
@@ -16,10 +25,11 @@ const Platformer = (() => {
     scenery.clear();
     sceneryPlan = undefined;
   }
-  function planGroundMotion(distance) {
-    const tile = 128;
+  function planGroundMotion() {
+    const tile = groundTileWidth;
     const pixelsPerBeat = height * travelScale * layout.beatSpacing;
-    const atBeat = distance * height * travelScale - (run.position - run.beats) * pixelsPerBeat;
+    const worldStart = beatOrigin + run.beats * layout.beatSpacing;
+    const atBeat = worldStart * height * travelScale;
     let phase = ((atBeat % tile) + tile) % tile;
     let elapsed = 0;
     const frames = [];
@@ -29,7 +39,7 @@ const Platformer = (() => {
     }
     point(0, phase);
     for (let ahead = 0; ahead < 32; ahead++) {
-      const duration = ahead === 0 ? run.beatMs : 60000 / GameRules.bpmAt(run.startingScore + run.beats + ahead);
+      const duration = ahead === 0 ? run.beatMs : 60000 / run.bpmAt(run.beats + ahead);
       if (groundMode !== 'objects') {
         // The diagnostic texture repeats every tile. Both transforms at a wrap show identical pixels.
         for (let edge = tile - phase; edge <= pixelsPerBeat; edge += tile) {
@@ -45,7 +55,6 @@ const Platformer = (() => {
     }
     groundUntil = run.startedAt + elapsed;
     if (groundMode === 'objects') {
-      const worldStart = beatOrigin + run.beats * layout.beatSpacing;
       sceneryPlan = { beats, elapsed, worldStart, startedAt: run.startedAt,
         cloudStart: run.cloudOrigin + run.beats * cloudBeatDistance };
     } else {
@@ -63,7 +72,7 @@ const Platformer = (() => {
     groundStrip.hidden = true;
     clearScenery();
   }
-  function showGroundStrip(now, distance) {
+  function showGroundStrip(now) {
     if (!testCssGround) return false;
     if (!run || run.pi || fall || ((!groundStrip || groundStrip.hidden) && now < run.startedAt) ||
         (run.beats === 1 && now < run.startedAt + run.rampBeats * run.beatMs)) {
@@ -100,7 +109,7 @@ const Platformer = (() => {
         groundStrip.style.setProperty('--camera-max-right', `${100 * maxRight * depthScale}%`);
         groundStrip.style.setProperty('--camera-max-left', `${100 * Math.max(maxLeft, warningLeft) * depthScale}%`);
       }
-      planGroundMotion(distance);
+      planGroundMotion();
     }
     return true;
   }
@@ -130,9 +139,26 @@ const Platformer = (() => {
   const centerDepth = layout.lanes.center;
   const runnerSprites = new Map();
   const seed = Math.floor(Math.random() * 2 ** 32);
+  const runnerFrames = [];
+  function loadRunner(runner) {
+    const clips = {};
+    for (const [name, sheet] of Object.entries(runner.animations ?? {})) {
+      const frames = PlatformerSprites.loadFrames(sheet.file, sheet.count, invalidate, sheet);
+      clips[name] = { ...CHARACTER_RATES[name], ...sheet, frames };
+      for (const frame of frames) {
+        frame.sizeScale = sheet === BALL_ROLL ? runner.ballSizeScale : runner.sizeScale;
+        frame.referenceHeight = sheet === BALL_ROLL ? sheet.height : runner.animations.idle.height;
+        runnerFrames.push(frame);
+      }
+    }
+    const sprite = clips.idle?.frames[0] ?? PlatformerSprites.load(runner.sprite, invalidate);
+    if (!clips.idle) runnerFrames.push(sprite);
+    sprite.clips = clips;
+    return sprite;
+  }
   function runnerSprite(runner) {
     if (!runnerSprites.has(runner.id)) {
-      const sprite = PlatformerSprites.load(runner.sprite, invalidate);
+      const sprite = loadRunner(runner);
       sprite.sizeScale = runner.sizeScale;
       runnerSprites.set(runner.id, sprite);
     }
@@ -184,8 +210,9 @@ const Platformer = (() => {
   let cameraNudge = 0;
   let menuPlayer, runnerView, entranceAt, previewPlayer, previewSwap;
   let practiceTempo = 0;
+  CHARACTERS_MENU.options.forEach(runnerSprite);
   const sceneSprites = new Set([
-    ...CHARACTERS_MENU.options.map(runnerSprite), ...bumps.sprites, ...clouds.sprites,
+    ...runnerFrames, ...bumps.sprites, ...clouds.sprites,
     ...Object.values(obstacleTypes).map(type => type.sprite), ...coinFrames
   ]);
   let warmSize, sceneGeometry, beatLineStamp;
@@ -223,6 +250,9 @@ const Platformer = (() => {
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
     context.imageSmoothingEnabled = false;
+    if (runnerCanvas.width !== pixelWidth) runnerCanvas.width = pixelWidth;
+    if (runnerCanvas.height !== pixelHeight) runnerCanvas.height = pixelHeight;
+    runnerContext.imageSmoothingEnabled = false;
     const texturesChanged = spritesLoaded && warmSize !== size;
     if (texturesChanged) {
       PlatformerSprites.setDisplayScale(pixelHeight / height, height);
@@ -279,6 +309,26 @@ const Platformer = (() => {
   function actionBeat(cueBeat) {
     return cueBeat + 1;
   }
+  function advanceRunPosition(now) {
+    const clockPosition = cuePosition(now);
+    const elapsed = Math.max(0, clockPosition - run.clockPosition);
+    run.clockPosition = Math.max(run.clockPosition, clockPosition);
+    const { graceBeats, brakeBeats, speedSmoothingBeats, maxRate } = settings.timingTravel;
+    const target = run.clockPosition - graceBeats - run.responseDelay;
+    const targetRate = Math.min(maxRate, Math.max(0, 1 + target - run.position));
+    const rate = run.rate + (targetRate - run.rate) * -Math.expm1(-elapsed / speedSmoothingBeats);
+    const travel = elapsed * (run.rate + rate) / 2;
+    // Ease toward the next unconfirmed action line so a late press can still
+    // start the full dodge before the obstacle.
+    const limit = actionBeat(run.confirmedCue + 1);
+    const gap = Math.max(0, limit - run.position);
+    const brakeAt = Math.max(0, gap - brakeBeats);
+    const remaining = travel <= brakeAt ? gap - travel :
+      (gap - brakeAt) * Math.exp(-(travel - brakeAt) / brakeBeats);
+    run.position = limit - remaining;
+    run.rate = rate;
+    run.speed = rate * Math.min(1, remaining / brakeBeats);
+  }
   function responseBeats(cue, now) {
     let remainingMs = Math.max(0, now - cue.litAt);
     for (let beat = 0; beat < cue.durations.length; beat++) {
@@ -298,10 +348,10 @@ const Platformer = (() => {
     return -maxLeft * (beats - optimalPressBeats) / (latePressBeats - optimalPressBeats);
   }
   function cueDurations() {
-    const beats = Math.max(settings.timingCamera.latePressBeats, GAME_RULES.maxLateBeeps);
+    const beats = Math.max(settings.timingCamera.latePressBeats, GAME_RULES.maxLateBeeps + 1);
     const durations = [run.beatMs, run.followingBeatMs];
     for (let ahead = 2; ahead < beats; ahead++) {
-      durations.push(60000 / GameRules.bpmAt(run.startingScore + run.beats + ahead));
+      durations.push(60000 / run.bpmAt(run.beats + ahead));
     }
     return durations;
   }
@@ -337,7 +387,7 @@ const Platformer = (() => {
       run.position += run.piHints ? step : Math.max(travel, step);
       groundDistance = runnerDistance();
     } else if (run) {
-      run.position = cuePosition(now);
+      advanceRunPosition(now);
       groundDistance = runnerDistance();
       const { maxRight, maxLeft, warningLeft, latePressBeats, maxSpeed, smoothingSeconds } = settings.timingCamera;
       const pending = run.pendingCues[0];
@@ -363,7 +413,7 @@ const Platformer = (() => {
       }
     }
     if (run && !run.pi && !fall) {
-      // Share the compositor's beat clock from the opening ramp through the last active frame.
+      // Parallax follows the same adjusted travel as the runner.
       cloudDistance = run.cloudOrigin + run.position * cloudBeatDistance;
     } else if (!MenuCamera.reducedMotion || run) {
       // Clouds keep drifting even when the player and ground are at rest.
@@ -405,7 +455,7 @@ const Platformer = (() => {
     return beatLineX(obstacle.beat + 0.5);
   }
   function spriteWidth(sprite, size) {
-    return size * sprite.image.naturalWidth / sprite.image.naturalHeight;
+    return size * sprite.width / sprite.height;
   }
   function groundPixel(py) {
     return Math.max(1, Math.round(settings.groundLineWidth / py)) * py;
@@ -421,12 +471,12 @@ const Platformer = (() => {
     const py = height / canvas.height;
     const pixel = groundPixel(py);
     for (const sprite of sceneSprites) sprite.stamps.length = 0;
-    for (const sprite of runnerSprites.values()) {
+    for (const sprite of runnerFrames) {
       if (!sprite.width) continue;
-      const sourceHeight = sprite.image.naturalHeight;
+      const sourceHeight = sprite.height;
       const target = layout.player.size * sprite.sizeScale * objectScale * canvas.height;
-      const scale = target / sourceHeight;
-      sprite.pixelHeight = scale >= 1 ? sourceHeight * Math.round(scale) : Math.max(1, Math.round(target));
+      const scale = target / (sprite.referenceHeight ?? sourceHeight);
+      sprite.pixelHeight = Math.max(1, Math.round(sourceHeight * scale));
       sprite.pixelWidth = Math.max(1, Math.round(sprite.width * sprite.pixelHeight / sourceHeight));
       PlatformerSprites.prepare(sprite, sprite.pixelWidth * py, sprite.pixelHeight * py);
     }
@@ -525,7 +575,7 @@ const Platformer = (() => {
       width: w + 2 * padX + 'px', height: h + 2 * padY + 'px' });
     return image;
   }
-  function animateScenery(item, x, y, depth, create, { parallax = 1, swing, front = false, collectible = false } = {}) {
+  function animateScenery(item, x, y, depth, create, { parallax = 1, front = false, collectible = false } = {}) {
     let node = scenery.get(item);
     if (!node) {
       const element = document.createElement('div');
@@ -540,20 +590,12 @@ const Platformer = (() => {
       scenery.set(item, node);
     }
     if (node.plan !== sceneryPlan) {
-      const { beats, elapsed, startedAt, worldStart } = sceneryPlan;
+      const { beats, elapsed, startedAt } = sceneryPlan;
       const frames = [];
       const pixelsPerBeat = height * scaleAt(depth) * layout.beatSpacing * parallax;
-      const slices = swing ? 12 : 1;
-      function keyframe(beat, time) {
-        const rotation = swing ? ` rotate(${swing(worldStart + beat * layout.beatSpacing)}rad)` : '';
-        frames.push({ offset: time / elapsed, transform: `translateX(${x - beat * pixelsPerBeat}px)${rotation}` });
-      }
-      for (let i = 0; i < beats.length - 1; i++) {
-        for (let s = 0; s < slices; s++) {
-          keyframe(i + s / slices, beats[i] + (beats[i + 1] - beats[i]) * s / slices);
-        }
-      }
-      keyframe(beats.length - 1, elapsed);
+      beats.forEach((time, beat) => {
+        frames.push({ offset: time / elapsed, transform: `translateX(${x - beat * pixelsPerBeat}px)` });
+      });
       node.motion?.cancel();
       node.motion = node.element.animate(frames, { duration: elapsed, fill: 'both' });
       node.motion.startTime = startedAt;
@@ -561,6 +603,7 @@ const Platformer = (() => {
     }
     node.element.classList.toggle('scenery-foreground', front);
     node.visible = true;
+    return node.element.firstElementChild;
   }
   function sceneryImage(sprite, w, h, x = 0, mirror = false) {
     const container = document.createElement('div');
@@ -777,14 +820,17 @@ const Platformer = (() => {
     if (x < -size - preload || x > width + size + preload) return;
     const swingTravel = type.swingSeconds * 1000 / idleBeatMs * layout.beatSpacing;
     const y = projectY(hanging ? depth + (type.hangFromBottom - depth) * objectScale : depth) - size;
+    // Swing follows actual travel, including braking while a cue is pending.
+    const swing = swingTravel > 0 ?
+      Math.sin(groundDistance / swingTravel * 2 * Math.PI) * type.swingDegrees * Math.PI / 180 : 0;
     if (sceneryPlan) {
-      const swing = swingTravel > 0 ? distance =>
-        Math.sin(distance / swingTravel * 2 * Math.PI) * type.swingDegrees * Math.PI / 180 : undefined;
-      animateScenery(obstacle, projectX(obstacleX(obstacle) - sceneryPlan.worldStart, depth), y, depth,
-        () => sceneryImage(type.sprite, w, size, -w / 2), { swing, front });
+      const art = animateScenery(obstacle, projectX(obstacleX(obstacle) - sceneryPlan.worldStart, depth), y, depth,
+        () => sceneryImage(type.sprite, w, size, -w / 2), { front });
+      if (swingTravel > 0) {
+        art.style.transformOrigin = '0 0';
+        art.style.transform = `rotate(${swing}rad) translateX(${-w / 2}px)`;
+      }
     } else if (hanging) {
-      const swing = swingTravel > 0 ?
-        Math.sin(groundDistance / swingTravel * 2 * Math.PI) * type.swingDegrees * Math.PI / 180 : 0;
       context.save();
       context.translate(x, y);
       context.rotate(swing);
@@ -794,8 +840,36 @@ const Platformer = (() => {
       PlatformerSprites.draw(context, type.sprite, x - w / 2, y, w, size);
     }
   }
-  function drawPlayer(pose, player, x) {
+  function runnerFrame(player, name, now) {
+    if (!player.clips[name]) return player;
+    const { frames, fps, acceleration, minFps = 0, maxFps = Infinity } = player.clips[name];
+    const tempo = run ? idleBeatMs / run.beatMs : practiceTempo && runnerView === 'practice'
+      ? practiceTempo * idleBeatMs / 60000 : 1;
+    const rate = Math.max(minFps, Math.min(maxFps, fps * (1 + acceleration * (tempo - 1))));
+    const cycle = name === 'jump' || name === 'roll' ? action : null;
+    const position = run && !run.pi && !fall ? run.position : null;
+    if (player.clip !== name || player.cycle !== cycle) {
+      player.clip = name;
+      player.cycle = cycle;
+      player.phase = 0;
+    } else {
+      // Convert visual beats back to clip time after applying the tempo limits.
+      const elapsed = position != null && player.lastPosition != null ?
+        (position - player.lastPosition) * run.beatMs : now - player.lastFrameAt;
+      player.phase += Math.max(0, elapsed) * rate / 1000;
+    }
+    player.lastPosition = position;
+    player.lastFrameAt = now;
+    const index = Math.floor(player.phase);
+    return frames[name === 'jump' ? Math.min(index, frames.length - 1) : index % frames.length];
+  }
+
+  function drawPlayer(pose, player, x, name, now, brush = context) {
     if (!player?.pixelHeight) return;
+    if (player.clips[name]) {
+      player = runnerFrame(player, name, now);
+      pose = { ...pose, roll: fall ? pose.roll : 0, heightScale: 1 };
+    }
     const px = width / canvas.width;
     const py = height / canvas.height;
     const size = player.pixelHeight * py;
@@ -804,17 +878,17 @@ const Platformer = (() => {
     const y = projectY(pose.fromBottom + (layout.player.fromBottom + pose.lift) * objectScale);
     if (!pose.roll) {
       const h = Math.max(1, Math.round(player.pixelHeight * pose.heightScale)) * py;
-      PlatformerSprites.draw(context, player, Math.round((x - w / 2) / px) * px, Math.round(y / py) * py - h, w, h);
+      PlatformerSprites.draw(brush, player, Math.round((x - w / 2) / px) * px, Math.round(y / py) * py - h, w, h);
       return;
     }
     // Squash after rotating, and keep the rotated sprite's lower edge at lane height.
     const radiusY = (Math.abs(Math.sin(pose.roll)) * w + Math.abs(Math.cos(pose.roll)) * size) / 2;
-    context.save();
-    context.translate(x, y - radiusY * pose.heightScale);
-    context.scale(1, pose.heightScale);
-    context.rotate(pose.roll);
-    PlatformerSprites.draw(context, player, -w / 2, -size / 2, w, size);
-    context.restore();
+    brush.save();
+    brush.translate(x, y - radiusY * pose.heightScale);
+    brush.scale(1, pose.heightScale);
+    brush.rotate(pose.roll);
+    PlatformerSprites.draw(brush, player, -w / 2, -size / 2, w, size);
+    brush.restore();
   }
   function collectCoins() {
     let pickedUp = 0;
@@ -878,34 +952,41 @@ const Platformer = (() => {
       const t = entranceAt === undefined ? 1 : Math.max(0, Math.min(1, (now - entranceAt) / config.durationMs));
       const progress = 1 - (1 - t) ** 2;
       const anchor = MENU_TRANSITIONS.positions[runnerView].x;
-      const stride = runnerView === 'practice' && practiceTempo && !MenuCamera.reducedMotion ?
+      const stride = !menuPlayer.clips.run && runnerView === 'practice' && practiceTempo && !MenuCamera.reducedMotion ?
         PlayerAnimations.runOffset(distance) * height * t : 0;
       const x = (anchor + config.startX + (rest.x - config.startX) * progress) * width + stride;
-      const lift = Math.abs(Math.sin(Math.PI * config.strideCycles * t)) * config.bounce * (1 - t);
-      poses.push({ sprite: menuPlayer, x, lift, opacity: 1 });
+      const lift = menuPlayer.clips.run ? 0 : Math.abs(Math.sin(Math.PI * config.strideCycles * t)) * config.bounce * (1 - t);
+      poses.push({ sprite: menuPlayer, x, lift, opacity: 1, name: t < 1 || (runnerView === 'practice' && practiceTempo) ? 'run' : 'idle' });
     }
     if (!previewPlayer) return poses;
     const config = CHARACTERS_MENU;
     const anchor = config.previewX + MENU_TRANSITIONS.positions.characters.x;
     const stride = Math.PI * distance * config.stridesPerHeight;
-    const x = anchor * width + Math.sin(stride) * height * playerSettings.stride.sway;
+    const sway = Math.sin(stride) * height * playerSettings.stride.sway;
     const lift = MenuCamera.reducedMotion ? 0 : Math.abs(Math.sin(stride)) * config.strideBounce;
+    function preview(sprite, travel, opacity) {
+      poses.push({ sprite, name: 'run', opacity, x: anchor * width + (sprite.clips.run ? 0 : sway),
+        lift: travel + (sprite.clips.run ? 0 : lift) });
+    }
     if (previewSwap) {
       const t = Math.max(0, Math.min(1, (now - previewSwap.at) / config.swapMs));
       const travel = config.swapTravel * previewSwap.step;
-      poses.push({ sprite: previewSwap.player, x, lift: lift + t * travel, opacity: 1 - t });
-      poses.push({ sprite: previewPlayer, x, lift: lift - (1 - t) * travel, opacity: t });
+      preview(previewSwap.player, t * travel, 1 - t);
+      preview(previewPlayer, -(1 - t) * travel, t);
     } else {
-      poses.push({ sprite: previewPlayer, x, lift, opacity: 1 });
+      preview(previewPlayer, 0, 1);
     }
     return poses;
   }
-  function drawMenuRunners(now, cameraX) {
-    for (const { sprite, x, lift, opacity } of menuRunnerPoses(now, groundDistance)) {
-      context.globalAlpha = opacity;
-      drawPlayer({ ...PlayerAnimations.rest, lift }, sprite, x - cameraX * width);
+  function drawMenuRunners(now, cameraX, distance = groundDistance, cameraY = MenuCamera.position.y) {
+    runnerContext.resetTransform();
+    runnerContext.clearRect(0, 0, runnerCanvas.width, runnerCanvas.height);
+    runnerContext.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, -Math.round(cameraY * canvas.height));
+    for (const { sprite, x, lift, opacity, name } of menuRunnerPoses(now, distance)) {
+      runnerContext.globalAlpha = opacity;
+      drawPlayer({ ...PlayerAnimations.rest, lift }, sprite, x - cameraX * width, MenuCamera.reducedMotion ? 'idle' : name, now, runnerContext);
     }
-    context.globalAlpha = 1;
+    runnerContext.globalAlpha = 1;
     if (now >= entranceAt + MENU_TRANSITIONS.homeEntrance.durationMs) entranceAt = undefined;
     if (previewSwap && now >= previewSwap.at + CHARACTERS_MENU.swapMs) previewSwap = undefined;
   }
@@ -975,7 +1056,12 @@ const Platformer = (() => {
     run.confirmedCue = cueBeat;
     if (!run.pi) {
       const cue = run.pendingCues.shift();
-      if (cue) run.pressNudge = pressCameraTarget(responseBeats(cue, at));
+      if (cue) {
+        const delay = responseBeats(cue, at);
+        run.pressNudge = pressCameraTarget(delay);
+        run.responseDelay = Math.max(0, delay - settings.timingCamera.optimalPressBeats);
+      }
+      run.rate = run.speed;
     }
   }
   function beginFall(startedAt, recoveryMs) {
@@ -985,7 +1071,7 @@ const Platformer = (() => {
     const ramp = !run.pi && run.beats === 1 && run.rampBeats > 0
       ? Math.min(1, Math.max(0, (startedAt - run.startedAt) / (run.beatMs * run.rampBeats)))
       : 1;
-    const speed = layout.beatSpacing * 1000 / run.beatMs * ramp;
+    const speed = layout.beatSpacing * 1000 / run.beatMs * ramp * (run.pi ? 1 : run.speed);
     // Quadratic ease-out starts at twice the average speed over the stop.
     const stopDistance = speed * stopSeconds / 2;
     const travel = run.pi ? Math.max(piMinStopDistance * cameraScale, stopDistance) : stopDistance;
@@ -1013,7 +1099,7 @@ const Platformer = (() => {
     const viewport = document.createElement('div');
     viewport.className = 'menu-scene-viewport';
     viewport.setAttribute('aria-hidden', 'true');
-    menuMove = { duration, cameraFrames, now, groundAt, cloudAt: offset => startCloud + cloudTravel * offset, viewport, animations: [] };
+    menuMove = { duration, cameraFrames, groundAt, cloudAt: offset => startCloud + cloudTravel * offset, viewport, animations: [] };
     canvas.before(viewport);
     buildMenuMove();
     cancelAnimationFrame(frame);
@@ -1022,8 +1108,24 @@ const Platformer = (() => {
   }
   function startMenuScene(startTime) {
     menuMove.startTime = startTime;
+    cancelAnimationFrame(menuMove.runnerRequest);
+    if (menuPlayer || previewPlayer) drawMovingRunners(Math.max(startTime, document.timeline.currentTime ?? startTime));
     for (const animation of menuMove.animations) animation.startTime = startTime;
   }
+  // Match the camera's linear interpolation between sampled keyframes while
+  // advancing the same sprite clocks used before and after the slide.
+  function drawMovingRunners(now) {
+    const { cameraFrames, duration, startTime, groundAt } = menuMove;
+    const progress = Math.max(0, Math.min(1, (now - startTime) / duration));
+    const sample = progress * (cameraFrames.length - 1);
+    const index = Math.min(Math.floor(sample), cameraFrames.length - 2);
+    const a = cameraFrames[index];
+    const b = cameraFrames[index + 1];
+    const t = sample - index;
+    drawMenuRunners(now, a.x + (b.x - a.x) * t, groundAt(progress), a.y + (b.y - a.y) * t);
+    if (progress < 1) menuMove.runnerRequest = requestAnimationFrame(drawMovingRunners);
+  }
+
   function finishMenuMove() {
     if (!menuMove) return;
     const { startTime, duration, groundAt, cloudAt, viewport, animations } = menuMove;
@@ -1034,15 +1136,17 @@ const Platformer = (() => {
     updatedAt = now;
     for (const animation of animations) animation.cancel();
     viewport.remove();
+    cancelAnimationFrame(menuMove.runnerRequest);
     menuMove = undefined;
   }
   function buildMenuMove() {
-    const { cameraFrames, duration, groundAt, cloudAt, viewport, animations, now } = menuMove;
+    const { cameraFrames, duration, groundAt, cloudAt, viewport, animations } = menuMove;
     for (const animation of animations) animation.cancel();
     animations.length = 0;
     const world = document.createElement('div');
     world.className = 'menu-scene-world';
     viewport.replaceChildren(world);
+    runnerLayer.hidden = canvas.hidden || (!menuPlayer && !previewPlayer);
     const animate = (element, frames) => {
       animations.push(element.animate(frames, { duration, fill: 'both' }));
     };
@@ -1135,22 +1239,6 @@ const Platformer = (() => {
     const pixel = groundPixel(py);
     const bumpHeight = Math.max(0, ...bumps.sprites.map(sprite => sprite.image.naturalHeight)) * pixel;
     plate(groundTravel, horizonY - bumpHeight - pixel - glowMargin, horizonY + pixel + glowMargin, paintHorizon);
-
-    const poses = frames.map(({ offset }) => menuRunnerPoses(now + duration * offset, groundAt(offset)));
-    for (const [index, { sprite }] of poses[0].entries()) {
-      if (!sprite.pixelHeight) continue;
-      const w = sprite.pixelWidth * px;
-      const h = sprite.pixelHeight * py;
-      const element = document.createElement('div');
-      element.append(sceneryImage(sprite, w, h));
-      world.append(element);
-      animate(element, frames.map(({ offset, x }, i) => {
-        const pose = poses[i][index];
-        const depth = PlayerAnimations.rest.fromBottom + (layout.player.fromBottom + pose.lift) * objectScale;
-        return { offset, opacity: pose.opacity,
-          transform: `translate(${pose.x - x * width - w / 2}px, ${projectY(depth) - h}px)` };
-      }));
-    }
   }
   function addMenuBeatLines(world, animate, frames, left, right, top) {
     const { texture, width: w, height: h, padding } = beatLineStamp;
@@ -1201,15 +1289,23 @@ const Platformer = (() => {
       let groundStart, groundEnd;
       context.save();
       context.translate(0, -Math.round(camera.y * canvas.height) * height / canvas.height);
-      const stripActive = showGroundStrip(now, distance + cameraShift);
+      const stripActive = showGroundStrip(now);
       if (stripActive) {
-        const shift = (cameraNudge * width).toFixed(2) + 'px';
+        const lag = (run.clockPosition - run.position) * layout.beatSpacing * height;
+        const centerScale = scaleAt(centerDepth);
+        // Offset every composited layer by the visual clock's lag, scaled by depth.
+        // The diagnostic strip repeats, so it only needs the residual offset.
+        const tilePhase = (lag * travelScale % groundTileWidth + groundTileWidth) % groundTileWidth;
+        const correction = sceneryPlan ? lag * centerScale :
+          tilePhase * centerScale / travelScale;
+        const shift = (cameraNudge * width + correction).toFixed(2) + 'px';
         const style = canvas.parentElement.style;
-        // Keep the beat-driven compositor animations on their own timeline.
         if (style.getPropertyValue('--game-camera-shift') !== shift) style.setProperty('--game-camera-shift', shift);
       }
       if (!sceneryPlan) drawClouds(camera, cameraShift);
-      if (camera.y > -layout['ground-line'] && camera.y < 1) {
+      const groundVisible = camera.y > -layout['ground-line'] && camera.y < 1;
+      runnerLayer.hidden = !!run || !groundVisible || (!menuPlayer && !previewPlayer);
+      if (groundVisible) {
         if (frameObserver) groundStart = performance.now();
         if (sceneryPlan) {
           drawCompositedTrack(distance, camera.x, menuShift, cameraShift);
@@ -1243,9 +1339,11 @@ const Platformer = (() => {
           }
           drawCoins(now, gameDistance, pose.fromBottom, true);
           const scroll = (runner - gameDistance) * height * scaleAt(centerDepth);
-          const stride = PlayerAnimations.runOffset(run.pi ? groundDistance : runner - beatOrigin) * height * pose.stride;
           context.globalAlpha = 1;
-          if (pose.visible !== false) drawPlayer(pose, menuPlayer, pose.x * width + scroll + stride);
+          const stopped = fall || (run.piHints && run.position === run.target);
+          const clip = stopped ? 'idle' : action?.config.turnsPerBeat ? 'roll' : action?.config.lift ? 'jump' : 'run';
+          const stride = menuPlayer?.clips[clip] ? 0 : PlayerAnimations.runOffset(run.pi ? groundDistance : runner - beatOrigin) * height * pose.stride;
+          if (pose.visible !== false) drawPlayer(pose, menuPlayer, pose.x * width + scroll + stride, clip, now);
           context.globalAlpha = obstacleOpacity;
           for (const obstacle of obstacles) {
             if (obstacle.depth < pose.fromBottom) drawObstacle(obstacle, gameDistance, true);
@@ -1292,15 +1390,18 @@ const Platformer = (() => {
       invalidate();
     },
     previewRunner(runner, { previous, step } = {}) {
-      previewPlayer = runnerSprite(runner);
+      // Home and preview can show the same animal in different clips at once.
+      const outgoing = previewPlayer;
+      previewPlayer = Object.assign(Object.create(runnerSprite(runner)), { clip: null });
       previewSwap = previous && CHARACTERS_MENU.swapMs > 0 && !MenuCamera.reducedMotion ?
-        { player: runnerSprite(previous), step, at: performance.now() } : undefined;
+        { player: outgoing ?? runnerSprite(previous), step, at: performance.now() } : undefined;
       invalidate();
     },
     hidePreview() { previewPlayer = previewSwap = undefined; },
     setVisible(visible) {
       if (visible === !canvas.hidden) return;
       canvas.hidden = !visible;
+      if (!visible) runnerLayer.hidden = true;
       if (visible) {
         if (!run) updatedAt = performance.now();
         resize();
@@ -1309,7 +1410,7 @@ const Platformer = (() => {
         frame = null;
       }
     },
-    startRun(startedAt, nextBeat, resumeBeat, followingBeatMs = nextBeat - startedAt, startingScore = 0) {
+    startRun(startedAt, nextBeat, resumeBeat, followingBeatMs = nextBeat - startedAt, bpmAt = GameRules.bpmAt) {
       advanceScene(startedAt);
       hideGroundStrip();
       sceneInputs.length = 0;
@@ -1328,7 +1429,8 @@ const Platformer = (() => {
       planCoins.reset();
       resetTimingCamera();
       beatOrigin = groundDistance - position * layout.beatSpacing;
-      run = { beats: firstBeat, startedAt, beatMs, followingBeatMs, startingScore, rampBeats, position,
+      run = { beats: firstBeat, startedAt, beatMs, followingBeatMs, bpmAt, rampBeats, position,
+        clockPosition: position, responseDelay: 0, rate: 1, speed: 1,
         cloudOrigin: cloudDistance - position * cloudBeatDistance, confirmedCue: firstBeat - 1, pendingCues: [], pressNudge: 0 };
       invalidate();
     },
@@ -1364,7 +1466,7 @@ const Platformer = (() => {
     planBeat(beat, color, score, speedPosition) {
       if (!run) return;
       const at = actionBeat(beat);
-      const group = planCoins.next(at, color, score, speedPosition);
+      const group = planCoins.next(at, color, score, speedPosition, run.bpmAt);
       if (group) coinGroups.set(at, group);
       const { everyBeats, cues } = obstacleSettings;
       const cueIndex = run.pi ? score - 1 : beat;
@@ -1373,13 +1475,14 @@ const Platformer = (() => {
       if (!cue) return;
       obstacles.push({ beat: at, depth: layout.lanes[cue.lane], type: obstacleTypes[cue.type] });
     },
-    beat(scheduledAt, nextBeat, followingBeatMs = nextBeat - scheduledAt) {
+    beat(scheduledAt, nextBeat, followingBeatMs = nextBeat - scheduledAt, tempoChanged = false) {
       if (!run) return;
       run.previousBeat = { beats: run.beats, startedAt: run.startedAt, beatMs: run.beatMs };
       run.beats++;
       run.startedAt = scheduledAt;
       run.beatMs = nextBeat - scheduledAt;
       run.followingBeatMs = followingBeatMs;
+      if (tempoChanged) groundUntil = 0;
     },
     cueLit(litAt) {
       run.pendingCues.push({ litAt, durations: cueDurations() });

@@ -8,7 +8,7 @@ const GAME_UI = {
     // Array order controls display order. Each item can override fontSize.
     items: [
       { id: 'coins', icon: 'hud-coin', iconLabel: 'Coins' },
-      { id: 'lives', label: 'LIVES', value: 1 },
+      { id: 'lives', label: 'LIVES' },
       { id: 'bpm', label: 'BPM', icon: 'led-metronome' },
       { id: 'time', label: 'TIME' },
 

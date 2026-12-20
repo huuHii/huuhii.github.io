@@ -10,15 +10,14 @@ const PlatformerSprites = (() => {
   let particleGlowKey;
   const particleTextures = new Map();
 
-  function makeLayers(image, left, width) {
-    const height = image.naturalHeight;
+  function makeLayers({ image, left, top, width, height }) {
     const fill = document.createElement('canvas');
     const highlights = document.createElement('canvas');
     fill.width = highlights.width = width;
     fill.height = highlights.height = height;
     const fillCtx = fill.getContext('2d');
     const highlightCtx = highlights.getContext('2d');
-    fillCtx.drawImage(image, left, 0, width, height, 0, 0, width, height);
+    fillCtx.drawImage(image, left, top, width, height, 0, 0, width, height);
     const fillPixels = fillCtx.getImageData(0, 0, width, height);
     const highlightPixels = highlightCtx.createImageData(width, height);
     const pixels = fillPixels.data;
@@ -38,7 +37,7 @@ const PlatformerSprites = (() => {
     return { fill, highlights };
   }
 
-  function loadFrames(file, count, onReady) {
+  function loadFrames(file, count, onReady, grid) {
     const image = new Image();
     const frames = Array.from({ length: count }, () => ({ image, layers: null, stamps: [] }));
     frameSets.push({ frames, onReady });
@@ -46,9 +45,12 @@ const PlatformerSprites = (() => {
       image.addEventListener('error', resolve, { once: true });
       image.addEventListener('load', () => {
         frames.forEach((sprite, index) => {
-          sprite.width = image.naturalWidth / count;
-          sprite.left = index * sprite.width;
-          try { sprite.layers = makeLayers(image, sprite.left, sprite.width); } catch {
+          const columns = grid?.columns ?? count;
+          sprite.width = grid?.width ?? image.naturalWidth / count;
+          sprite.height = grid?.height ?? image.naturalHeight;
+          sprite.left = index % columns * sprite.width;
+          sprite.top = Math.floor(index / columns) * sprite.height;
+          try { sprite.layers = makeLayers(sprite); } catch {
             // Draw the source frame directly if pixel access is restricted.
           }
         });
@@ -151,7 +153,7 @@ const PlatformerSprites = (() => {
     texture.height = h + padding * 2;
     const ctx = texture.getContext('2d');
     // Sample thin outlines once when the runner must fit below native resolution.
-    ctx.imageSmoothingEnabled = sprite.sizeScale != null && h < sprite.image.naturalHeight;
+    ctx.imageSmoothingEnabled = sprite.sizeScale != null && h < sprite.height;
     ctx.imageSmoothingQuality = 'high';
     drawLit(ctx, () => ctx.drawImage(sprite.layers.highlights, padding, padding, w, h));
     ctx.globalCompositeOperation = 'destination-over';
@@ -176,7 +178,7 @@ const PlatformerSprites = (() => {
     for (const { frames, onReady } of frameSets) {
       for (const sprite of frames) {
         if (!sprite.width) continue;
-        try { sprite.layers = makeLayers(sprite.image, sprite.left, sprite.width); }
+        try { sprite.layers = makeLayers(sprite); }
         catch { sprite.layers = null; }
         sprite.stamps.length = 0;
       }
@@ -188,7 +190,7 @@ const PlatformerSprites = (() => {
     if (!sprite.width) return;
     const best = closestStamp(sprite, height);
     if (!best) {
-      ctx.drawImage(sprite.image, sprite.left, 0, sprite.width, sprite.image.naturalHeight, x, y, width, height);
+      ctx.drawImage(sprite.image, sprite.left, sprite.top, sprite.width, sprite.height, x, y, width, height);
       return;
     }
     const padX = width * best.u;

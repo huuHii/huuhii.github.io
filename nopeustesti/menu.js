@@ -7,6 +7,10 @@
   const runBar = hud.querySelector('.run-bar');
   const announcement = document.querySelector('.menu-announcement');
   const practiceSpeeds = PRACTICE_MENU.startingSpeeds;
+  const paceMenus = {
+    MARATHON: { title: 'MARATHON', caption: 'SELECT PACE', paces: MARATHON_RULES.paces },
+    ENDURANCE: { title: 'ENDURANCE', caption: 'SELECT PACE', paces: ENDURANCE_RULES.paces }
+  };
   const standbyIdleSeconds = 5;
   const directions = { 1: 'up', 2: 'up', 3: 'up', 4: 'left', 6: 'right',
     7: 'down', 8: 'down', 9: 'down', red: 'left', yellow: 'down', blue: 'up', green: 'right' };
@@ -20,8 +24,17 @@
   let settingsIndex = 0;
   let settingsTop = 0;
   const modeOptions = SETTINGS_MENU.rows.find(row => row.id === 'gameMode').options;
-  const lifeOptions = SETTINGS_MENU.rows.find(row => row.id === 'lives').options.map(Number);
-  const scoreBoards = modeOptions.flatMap(mode => lifeOptions.map(lives => ({ mode, lives })));
+  const livesSetting = mode => SETTINGS_MENU.rows.find(row => row.label === 'LIVES' && row.mode === mode);
+  const scoreBoards = modeOptions.flatMap(mode => {
+    const lives = livesSetting(mode)?.options.map(Number) ?? [0];
+    const paces = paceMenus[mode]?.paces ?? [{}];
+    return paces.flatMap(({ id: pace }) => lives.map(count => ({ mode, lives: count, pace })));
+  });
+  for (const lives of [2, 3]) {
+    if (GameRecords.leaderboard('MARATHON', lives, 'legacy').length) {
+      scoreBoards.push({ mode: 'MARATHON', lives, pace: 'legacy' });
+    }
+  }
   let scoreBoardIndex = 0;
   let scoresViewport;
   let refreshScoreControls;
@@ -78,8 +91,20 @@
   let settingsDescriptionTimer;
   let settingsConfirmed = false;
   const settingsSelections = new Map();
+  const buttonLayout = SETTINGS_MENU.rows.find(row => row.id === 'buttonLayout');
+  const buttonColours = SETTINGS_MENU.rows.find(row => row.id === 'buttonColours');
+  let homeActions;
+  let directionsFirst = false;
+  function applyButtons() {
+    const layout = settingsValue(buttonLayout);
+    GameButtons.setLayout(layout, settingsValue(buttonColours));
+    directionsFirst = GameButtons.gamepadOrder?.[2] === 'left';
+    if (homeActions) setEdgeItems(lobbyBottom, homeActions, LOBBY_UI.bottom);
+  }
   const dimLights = SETTINGS_MENU.rows.find(row => row.id === 'dimLights');
   let practiceIndex;
+  let speedMode = 'PRACTICE';
+  const paceSelections = new Map();
   function readPreference(id) {
     return GameRecords.preference('settings.' + id);
   }
@@ -105,7 +130,8 @@
     for (const setting of SETTINGS_MENU.rows) {
       const saved = readPreference(setting.id);
       if (setting.type === 'choice') {
-        const index = setting.options.indexOf(saved);
+        const value = setting === buttonLayout && saved === 'GAMEPAD' ? setting.defaultValue : saved;
+        const index = setting.options.indexOf(value ?? setting.defaultValue);
         if (index >= 0) settingsSelections.set(setting, index);
       } else if (setting.type === 'level' && saved !== null) {
         const level = Number(saved);
@@ -114,11 +140,15 @@
         settingsSelections.set(setting, saved === 'true');
       }
     }
+    applyButtons();
     applyDimLights();
     const glow = SETTINGS_MENU.rows.find(row => row.id === 'glow');
     if (['0', '1'].includes(glowOverride)) settingsSelections.set(glow, glowOverride === '1');
     const savedPracticeIndex = practiceSpeeds.map(String).indexOf(readPreference('practiceSpeed'));
     practiceIndex = savedPracticeIndex >= 0 ? savedPracticeIndex : Math.max(0, practiceSpeeds.indexOf(PRACTICE_MENU.initialSpeed));
+    for (const [mode, { paces }] of Object.entries(paceMenus)) {
+      paceSelections.set(mode, Math.max(0, paces.findIndex(pace => pace.id === readPreference(mode + '.pace'))));
+    }
   }
   loadSettings();
   let activeHold;
@@ -128,8 +158,11 @@
       right: {
         label: LOBBY_UI.practiceHoldLabel,
         duration: PRACTICE_MENU.holdMs,
-        tap: () => document.dispatchEvent(new CustomEvent('game-start-request')),
-        hold: () => go('practice')
+        tap() {
+          if (paceMenus[GameMenu.gameMode]) openSpeedMenu(GameMenu.gameMode);
+          else document.dispatchEvent(new CustomEvent('game-start-request'));
+        },
+        hold: () => openSpeedMenu('PRACTICE')
       }
     }
   };
@@ -172,9 +205,16 @@
     node.append(...(right ? [words, arrow(direction)] : [arrow(direction), words]));
     return node;
   }
-  function browseHint(makeArrow = arrow) {
-    const node = element('span', 'camera-hint browse-hint');
-    node.append(makeArrow('down'), element('span', 'camera-hint-label', 'BROWSE'), makeArrow('up'));
+  function verticalHint(label, makeArrow = arrow) {
+    const upFirst = GameButtons.gamepadOrder?.[0] === 'up';
+    const node = element('span', 'camera-hint');
+    node.append(makeArrow(upFirst ? 'up' : 'down'), element('span', 'camera-hint-label', label),
+      makeArrow(upFirst ? 'down' : 'up'));
+    return node;
+  }
+  function browseHint(makeArrow) {
+    const node = verticalHint('BROWSE', makeArrow);
+    node.classList.add('browse-hint');
     return node;
   }
   function inlineArrow(before, after) {
@@ -230,6 +270,16 @@
   function setEdgeItems(row, items, { edgeLayout, edgeItemGap = LOBBY_UI.edgeItemGap } = {}) {
     row.classList.add('menu-edge-row');
     row.style.setProperty('--edge-item-gap', `${edgeItemGap}%`);
+    if (directionsFirst && items.length > 1) {
+      // Keep paired prompts (Browse, Adjust, Board) together as one item.
+      const vertical = items.filter(item => item.querySelector('[data-arrow="down"], [data-arrow="up"]'));
+      const letters = items.filter(item => item.querySelector('[data-arrow="left"], [data-arrow="right"]'));
+      if (letters.length && vertical.length + letters.length === items.length) {
+        if (GameButtons.gamepadOrder[0] === 'up') vertical.reverse();
+        items = [...vertical, ...letters];
+        if (items.length < 4) edgeLayout = letters.length === 2 ? 'pair-right' : 'pair-left';
+      }
+    }
     row.dataset.edgeLayout = edgeLayout ?? (items.length === 3 ? 'centered' : 'spread');
     row.replaceChildren(...items);
     scheduleEdgeFit();
@@ -395,8 +445,7 @@
       }
       list.append(row);
     });
-    const vertical = hint('down', settingsIndex === 0 ? 'NAVIGATE/RETURN' : 'NAVIGATE');
-    vertical.append(arrow('up'));
+    const vertical = verticalHint(settingsIndex === 0 ? 'NAVIGATE/RETURN' : 'NAVIGATE');
     const hints = [vertical];
     const selectedType = rows[settingsIndex].type;
     if (nameEdit?.kind === 'rename') {
@@ -407,7 +456,9 @@
       adjust.prepend(arrow('left'));
       hints.unshift(adjust);
     }
-    const config = hints.includes(vertical) ? { ...SETTINGS_MENU, edgeLayout: 'centered' } : SETTINGS_MENU;
+    const config = hints.includes(vertical)
+      ? { ...SETTINGS_MENU, edgeLayout: directionsFirst ? 'start' : 'centered' }
+      : SETTINGS_MENU;
     drawPanel('settings', config, viewport, hints, counter(settingsIndex, rows.length));
     fitSettingsList(viewport, [...list.children], settingsIndex);
     if (view === 'settings') scheduleSettingsDescription();
@@ -437,7 +488,7 @@
     const nav = element('div', 'camera-panel-nav customize-nav runner-customize-nav');
     const themeHint = hint('left', 'THEME', false);
     setEdgeItems(nav, [themeHint, browseHint(),
-      hint('right', owned ? 'RETURN' : runner.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY ${amount}`)]);
+      hint('right', owned ? 'RETURN' : runner.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY ${amount}`, !directionsFirst)]);
     const target = panels.get('characters');
     target.replaceChildren(content, nav);
     target.dataset.runnerLocked = String(!owned);
@@ -456,7 +507,7 @@
     if (theme.price > 0 && owned) price.append(element('span', 'customize-owned', 'OWNED'));
     const nav = element('div', 'camera-panel-nav customize-nav theme-customize-nav');
     setEdgeItems(nav, [hint('left', 'RETURN'), browseHint(),
-      hint('right', owned ? 'RUNNER' : theme.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY ${amount}`)]);
+      hint('right', owned ? 'RUNNER' : theme.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY ${amount}`, !directionsFirst)]);
     const target = panels.get('themes');
     target.replaceChildren(content, nav);
     target.dataset.themeId = theme.id;
@@ -480,15 +531,16 @@
   }
 
   function drawHighscores() {
-    const { mode, lives } = scoreBoards[scoreBoardIndex];
-    const entries = GameRecords.leaderboard(mode, lives);
+    const { mode, lives, pace } = scoreBoards[scoreBoardIndex];
+    const entries = GameRecords.leaderboard(mode, lives, pace);
     const players = new Set(entries.filter(entry => entry.profile).map(entry => entry.profileId ?? entry.profile));
     const ranking = players.size > 1 ? `TOP ${players.size}` : HIGHSCORES_MENU.title;
     const title = element('span', 'scores-heading');
-    const lifeLabel = livesLabel(lives);
-    title.append(lives === 1 ? mode : lifeLabel, `: ${ranking}`);
+    title.append(mode, `: ${ranking}`);
     const subtitle = element('p', 'scores-subtitle');
-    subtitle.append(lives === 1 ? lifeLabel : mode);
+    const paceTitle = boardPaceTitle(mode, pace);
+    if (paceTitle) subtitle.append(paceTitle, lives ? ' · ' : '');
+    if (lives) subtitle.append(livesLabel(lives));
 
     const content = element('div', 'scores-viewport');
     content.tabIndex = 0;
@@ -560,8 +612,13 @@
     if (view !== 'highscores' || blocksInput()) return;
     scoreBoardIndex = (scoreBoardIndex + step + scoreBoards.length) % scoreBoards.length;
     drawHighscores();
-    const { mode, lives } = scoreBoards[scoreBoardIndex];
-    announcement.textContent = `${mode}, ${livesLabel(lives).textContent}`;
+    const { mode, lives, pace } = scoreBoards[scoreBoardIndex];
+    announcement.textContent = [mode, boardPaceTitle(mode, pace), lives && livesLabel(lives).textContent]
+      .filter(Boolean).join(', ');
+  }
+
+  function boardPaceTitle(mode, pace) {
+    return pace === 'legacy' ? 'LEGACY RECORDS' : paceMenus[mode]?.paces.find(option => option.id === pace)?.title;
   }
 
   function duration(ms) {
@@ -583,15 +640,32 @@
     drawPanel('statistics', STATISTICS_MENU, list, [hint('left', 'RETURN'), hint('down', 'HIGHSCORES')]);
   }
 
-  function drawPractice() {
+  function selectedPace(mode) {
+    return paceMenus[mode]?.paces[paceSelections.get(mode)];
+  }
+
+  function previewBpm() {
+    return selectedPace(speedMode)?.bpm ?? GameRules.bpmAt(practiceSpeeds[practiceIndex]);
+  }
+
+  function openSpeedMenu(mode) {
+    speedMode = mode;
+    go('practice');
+  }
+
+  function drawSpeedMenu() {
+    const config = paceMenus[speedMode] ?? PRACTICE_MENU;
+    const pace = selectedPace(speedMode);
+    const index = pace ? paceSelections.get(speedMode) : practiceIndex;
     const content = element('div', 'practice-menu-value');
-    content.append(element('strong', '', practiceSpeeds[practiceIndex]),
-      element('span', '', `${Math.round(GameRules.bpmAt(practiceSpeeds[practiceIndex]))} BPM`));
-    const speed = hint('down', 'SPEED');
-    speed.append(arrow('up'));
-    drawPanel('practice', PRACTICE_MENU, content, [
+    content.classList.toggle('named-pace', Boolean(pace));
+    content.append(element('strong', '', pace?.title ?? practiceSpeeds[practiceIndex]),
+      element('span', '', `${Math.round(previewBpm())} BPM`));
+    const speed = verticalHint('SPEED');
+    panels.get('practice').setAttribute('aria-label', config.title);
+    drawPanel('practice', config, content, [
       hint('left', 'RETURN'), speed, hint('right', 'START')
-    ], counter(practiceIndex, practiceSpeeds.length));
+    ], counter(index, config.paces?.length ?? practiceSpeeds.length));
   }
 
   let lobbyHighscoreLabel;
@@ -620,12 +694,11 @@
   const createProfileButton = actionButton(hint('left', 'CREATE'), () => {
     if (canEditMenu()) startNameEdit('create');
   });
-  const profileBrowse = browseHint(direction =>
-    actionButton(arrow(direction), () => {
-      if (canEditMenu()) browseProfile(direction === 'down' ? 1 : -1);
-    }, `Browse profiles ${direction}`));
-
   function showProfileBrowser() {
+    const profileBrowse = browseHint(direction =>
+      actionButton(arrow(direction), () => {
+        if (canEditMenu()) browseProfile(direction === 'down' ? 1 : -1);
+      }, `Browse profiles ${direction}`));
     setEdgeItems(profileActions, [createProfileButton, profileBrowse, selectProfileButton]);
     drawProfileName();
   }
@@ -753,7 +826,7 @@
       const { offset, fontSize, items } = LOBBY_UI[side];
       row.style.setProperty('--lobby-row-offset', offset);
       if (fontSize) row.style.setProperty('--edge-font-size', fontSize);
-      setEdgeItems(row, items.map(({ id, label }) => {
+      const actions = items.map(({ id, label }) => {
         const node = id === 'profile' ? actionButton(element('span', 'camera-hint'), openProfiles) :
           directions[id] ? hint(directions[id], label) : element('span', 'camera-hint');
         node.classList.add(`lobby-item-${id}`);
@@ -773,7 +846,9 @@
           node.setAttribute('aria-label', GameRecords.profileName);
         }
         return node;
-      }), LOBBY_UI[side]);
+      });
+      if (row === lobbyBottom) homeActions = actions;
+      setEdgeItems(row, actions, LOBBY_UI[side]);
     }
   }
   buildHomeOptions();
@@ -835,24 +910,29 @@
       ScreenText.playSequence(steps);
       return;
     }
-    const steps = [
-      modeTitle(),
-      { ...LOBBY_UI.pressToStart, variant: 'lobby-press-play' },
-      { ...LOBBY_UI.holdToPractice, variant: 'lobby-press-play' }
-    ];
+    const steps = [modeTitle()];
+    for (const prompt of [LOBBY_UI.pressToStart, LOBBY_UI.holdToPractice]) {
+      const text = GameButtons.isGamepad && Array.isArray(prompt.text)
+        ? prompt.text.map(part => part === LOBBY_RIGHT_ARROW ? 'A' : part) : prompt.text;
+      steps.push({ ...prompt, text, variant: 'lobby-press-play' });
+    }
     if (welcome) {
-      steps.unshift({ ...LOBBY_UI.welcome, variant: 'lobby-mode-title' });
+      const text = GameRecords.hasCustomProfile
+        ? `${LOBBY_UI.welcome.text} BACK, ${GameRecords.profileName.toUpperCase()}`
+        : LOBBY_UI.welcome.text;
+      steps.unshift({ ...LOBBY_UI.welcome, text, variant: 'lobby-mode-title' });
       ScreenText.playSequence(steps, { repeatFrom: 1, onLoopStart: drawHomeOptions });
     } else {
       ScreenText.playSequence(steps);
     }
   }
   function modeTitle() {
-    return { ...LOBBY_UI.modeTitle, text: GameMenu.gameMode, subtitle: livesLabel(GameMenu.lives), variant: 'lobby-mode-title' };
+    const lives = GameMenu.lives;
+    return { ...LOBBY_UI.modeTitle, text: GameMenu.gameMode, subtitle: lives ? livesLabel(lives) : undefined, variant: 'lobby-mode-title' };
   }
 
   const draw = { home: prepareHome, settings: drawSettings, characters: drawCharacters, themes: drawThemes,
-    highscores: drawHighscores, statistics: drawStatistics, practice: drawPractice };
+    highscores: drawHighscores, statistics: drawStatistics, practice: drawSpeedMenu };
   function blocksInput() {
     return startingUp || MenuCamera.moving || performance.now() < lockedUntil;
   }
@@ -875,13 +955,14 @@
     ScreenText.clear();
     if (target === 'characters') Platformer.previewRunner(runners[runnerIndex]);
     if (target === 'practice') {
-      Platformer.setPracticeTempo(GameRules.bpmAt(practiceSpeeds[practiceIndex]));
+      Platformer.setPracticeTempo(previewBpm());
     } else if (view === 'practice') {
       Platformer.setPracticeTempo(0);
     }
     delete document.documentElement.dataset.piScreen;
     if (target === 'highscores' && outgoing !== 'statistics') {
-      scoreBoardIndex = scoreBoards.findIndex(board => board.mode === GameMenu.gameMode && board.lives === GameMenu.lives);
+      scoreBoardIndex = Math.max(0, scoreBoards.findIndex(board => board.mode === GameMenu.gameMode &&
+        board.lives === GameMenu.lives && board.pace === selectedPace(GameMenu.gameMode)?.id));
     }
     selectPanel(outgoing, target);
     draw[target]();
@@ -900,7 +981,13 @@
       announcement.textContent = view === 'home' ? 'RETURN' : panels.get(view).getAttribute('aria-label');
     });
   }
-  function startPractice() {
+  function startSelectedSpeed() {
+    const pace = selectedPace(speedMode);
+    if (pace) {
+      savePreference(speedMode + '.pace', pace.id);
+      document.dispatchEvent(new CustomEvent('game-start-request', { detail: { pace } }));
+      return;
+    }
     savePreference('practiceSpeed', practiceSpeeds[practiceIndex]);
     document.dispatchEvent(new CustomEvent('practice-start-request', { detail: { startingSpeed: practiceSpeeds[practiceIndex] } }));
   }
@@ -967,7 +1054,7 @@
     pendingNameEdit = undefined;
     if (GameSession.phase === 'practice-result') {
       if (direction === 'right') {
-        startPractice();
+        startSelectedSpeed();
       } else if (direction === 'left') {
         GameSession.leave();
         go('home', null); // The practice menu was already hidden by the run.
@@ -1054,6 +1141,7 @@
           const count = setting.options.length;
           settingsSelections.set(setting, (index + step + count) % count);
           savePreference(setting.id, settingsValue(setting));
+          if (setting === buttonLayout || setting === buttonColours) applyButtons();
           if (setting.id === 'gameMode') {
             applyModeLayout();
           }
@@ -1064,7 +1152,7 @@
           if (setting === dimLights) applyDimLights();
         } else {
           GameAudio.setVolume(setting.channel, GameAudio.getVolume(setting.channel) + step);
-          if (setting.preview) GameAudio.tone(color);
+          if (setting.preview) GameAudio.tone(GameButtons.toneColor(color));
           if (setting.previewEffect) GameAudio.effect(setting.previewEffect);
         }
       }
@@ -1115,12 +1203,18 @@
       else if (direction === 'down') go('highscores');
     } else if (view === 'practice') {
       if (direction === 'left') go('home');
-      else if (direction === 'right') startPractice();
+      else if (direction === 'right') startSelectedSpeed();
       else {
-        practiceIndex = Math.max(0, Math.min(practiceSpeeds.length - 1, practiceIndex + (direction === 'up' ? 1 : -1)));
-        Platformer.setPracticeTempo(GameRules.bpmAt(practiceSpeeds[practiceIndex]));
-        drawPractice();
-        announcement.textContent = `Starting speed ${practiceSpeeds[practiceIndex]}`;
+        const step = direction === 'up' ? 1 : -1;
+        const paces = paceMenus[speedMode]?.paces;
+        if (paces) {
+          paceSelections.set(speedMode, Math.max(0, Math.min(paces.length - 1, paceSelections.get(speedMode) + step)));
+        } else {
+          practiceIndex = Math.max(0, Math.min(practiceSpeeds.length - 1, practiceIndex + step));
+        }
+        Platformer.setPracticeTempo(previewBpm());
+        drawSpeedMenu();
+        announcement.textContent = `${selectedPace(speedMode)?.title ?? 'Starting speed'}, ${previewBpm()} BPM`;
       }
     }
   });
@@ -1130,7 +1224,10 @@
     get gameMode() {
       return settingsValue(SETTINGS_MENU.rows.find(row => row.id === 'gameMode'));
     },
-    get lives() { return Number(settingsValue(SETTINGS_MENU.rows.find(row => row.id === 'lives'))); },
+    get lives() {
+      const setting = livesSetting(this.gameMode);
+      return setting ? Number(settingsValue(setting)) : 0;
+    },
     get piHints() {
       const setting = SETTINGS_MENU.rows.find(row => row.id === 'piHints');
       return settingsSelections.get(setting) ?? setting.defaultOn;
@@ -1151,8 +1248,8 @@
       runBar.hidden = true;
       if (view === 'home') enterHome();
       else {
-        Platformer.setPracticeTempo(GameRules.bpmAt(practiceSpeeds[practiceIndex]));
-        drawPractice();
+        Platformer.setPracticeTempo(previewBpm());
+        drawSpeedMenu();
       }
       selectPanel(view);
       GameLights.standby();
@@ -1172,13 +1269,17 @@
     returnFromResults() {
       ResultsScreen.hide();
       runBar.hidden = true;
+      if (MenuCamera.position === MENU_TRANSITIONS.positions.practice) {
+        go('home', null);
+        return;
+      }
       view = 'home';
       selectPanel(view);
       prepareHome();
       playHomeSequence();
     },
     prepareForGame(practice) {
-      const target = practice ? 'practice' : 'home';
+      const target = view;
       lobbyControls.hidden = true;
       runBar.hidden = practice;
       footer.hidden = !practice;
@@ -1189,7 +1290,7 @@
       hud.hidden = false;
       hud.inert = false;
       hud.removeAttribute('aria-hidden');
-      if (practice) Platformer.setPracticeTempo(0);
+      if (target === 'practice') Platformer.setPracticeTempo(0);
     }
   };
   function applyModeLayout() {

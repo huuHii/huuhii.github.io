@@ -108,7 +108,7 @@ const ResultsScreen = (() => {
   continueButton.addEventListener('click', () => onContinue?.());
 
   return {
-    show({ score, speed, timeMs, decimal }, confirm) {
+    show({ mode, pace, score, speed, timeMs, decimal }, confirm) {
       cancelAnimations();
       onContinue = confirm;
       isPi = decimal !== undefined;
@@ -124,14 +124,26 @@ const ResultsScreen = (() => {
         milestoneText.textContent = `${settings.decimal.label}: ${decimal}`;
         detailItems = [`${settings.details.timeLabel}: ${formatRunTime(timeMs)}`];
       } else {
-        const reached = milestones.findLast(milestone => milestone.taps <= score);
-        const next = milestones.find(milestone => milestone.taps > score);
-        milestoneText.textContent = applyCase(reached?.animal ?? milestones[0]?.animal ?? '', settings.milestone.casing);
         detailItems = [
           `Total time: ${formatRunTime(timeMs)}`,
-          `Speed reached: ${speed} taps/min`,
-          next ? `Taps away from next milestone: ${next.taps - score} (${next.animal})` : 'All animal milestones reached'
+          mode === 'ENDURANCE' ? `Pace: ${speed} BPM` : `Speed reached: ${speed} taps/min`
         ];
+        if (mode === 'SPRINT') {
+          const reached = milestones.findLast(milestone => milestone.taps <= score);
+          const next = milestones.find(milestone => milestone.taps > score);
+          milestoneText.textContent = applyCase(reached?.animal ?? milestones[0]?.animal ?? '', settings.milestone.casing);
+          detailItems.push(next ? `Taps away from next milestone: ${next.taps - score} (${next.animal})`
+            : 'All animal milestones reached');
+        } else {
+          milestoneText.textContent = pace;
+          if (mode === 'MARATHON') {
+            const goals = MARATHON_RULES.distanceGoals;
+            const reached = goals.findLast(goal => goal.score <= score);
+            const next = goals.find(goal => goal.score > score);
+            if (reached) detailItems.push(`${reached.title} reached`);
+            if (next) detailItems.push(`${(next.score - score).toLocaleString()} m to ${next.title}`);
+          }
+        }
         section.style.setProperty('--results-details-gap', settings.details.itemGap);
       }
       const copy = document.createElement('div');
