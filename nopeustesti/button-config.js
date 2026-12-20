@@ -18,7 +18,7 @@ const BUTTON_CONFIG = {
       frameBrightness: .67, // Multiplier for all back and front frames.
       frameSaturation: 2.15, // Tint saturation for all frames. Use 0 for grayscale.
       // Hue rotations in degrees from the original red sprites.
-      buttonHue: { red: 0, yellow: 55, blue: 225, green: 130 },
+      buttonHue: { red: -10, yellow: 50, blue: 210, green: 85 },
       // Saturation multipliers for both the unlit and lit sprites.
       buttonSaturation: { red: 1.2, yellow: 1.5, blue: .7, green: 1 },
       pressDistancePercent: 6, // Relative to the height of the button.
