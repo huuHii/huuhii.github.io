@@ -31,7 +31,7 @@
     return image;
   }
   function mountFace(button, direction, layout, signal) {
-    const letter = config.gamepadOrders[layout] ? { left: 'b', right: 'a' }[direction] : null;
+    const letter = config.gamepadOrders[layout] ? { left: 'o', right: 'x' }[direction] : null;
     const round = layout === 'ROUND' || Boolean(letter);
     const mirrored = !round && direction === 'right';
     const folder = 'assets/buttons/round-buttons-v1';

@@ -185,11 +185,13 @@ const Platformer = (() => {
     size: cloudSizes[Math.floor(random() * cloudSizes.length)],
     fromBottom: randomBetween(cloudsConfig.fromBottom, random)
   }));
-  const particles = makeTrack(GROUND_PARTICLES, GROUND_PARTICLES.spawnGap, .025, 3, random =>
+  const particleBand = salt => makeTrack(GROUND_PARTICLES, GROUND_PARTICLES.spawnGap, .025, salt, random =>
     random() < GROUND_PARTICLES.spawnChance ? {
       fraction: randomBetween(GROUND_PARTICLES.fromBottom, random),
       size: randomBetween(GROUND_PARTICLES.length, random)
     } : null);
+  const particles = particleBand(3);
+  const foreground = particleBand(5);
   const obstacles = [];
   const coinGroups = new Map();
   const coinFrames = PlatformerSprites.loadFrames(COINS_CONFIG.sprite.file, COINS_CONFIG.sprite.frames, invalidate);
@@ -208,7 +210,7 @@ const Platformer = (() => {
   let cloudDistance = 0;
   let beatOrigin = 0;
   let cameraNudge = 0;
-  let menuPlayer, runnerView, entranceAt, previewPlayer, previewSwap;
+  let menuPlayer, runnerView, entranceAt, carousel;
   let practiceTempo = 0;
   CHARACTERS_MENU.options.forEach(runnerSprite);
   const sceneSprites = new Set([
@@ -259,6 +261,7 @@ const Platformer = (() => {
       prepareSceneTextures();
       warmSize = size;
     }
+    if (carousel && (geometryChanged || texturesChanged)) placeRunnerDetails();
     if (menuMove && (geometryChanged || texturesChanged)) {
       buildMenuMove();
       startMenuScene(menuMove.startTime);
@@ -408,7 +411,7 @@ const Platformer = (() => {
       if (practiceTempo) {
         groundDistance += Math.min(elapsed, 0.05) * practiceTempo / 60 * layout.beatSpacing;
       } else {
-        const proximity = y === 0 ? Math.max(0, Math.min(1, x / MENU_TRANSITIONS.positions.characters.x)) : 0;
+        const proximity = y >= 0 ? Math.max(0, Math.min(1, x / MENU_TRANSITIONS.positions.characters.x)) : 0;
         groundDistance += Math.min(elapsed, 0.05) * CHARACTERS_MENU.groundSpeed * proximity;
       }
     }
@@ -708,6 +711,16 @@ const Platformer = (() => {
     }
     context.globalAlpha = 1;
   }
+  // Continue the same projection below the normal viewport as the camera tilts down.
+  function paintForeground(brush, distance, left, right, px, py, rows) {
+    updateTrack(foreground, left, right);
+    for (const { x, fraction, size } of foreground.items) {
+      const depth = -fraction * MENU_TRANSITIONS.positions.characters.y;
+      const column = Math.round(projectX(x - distance, depth) / px);
+      const row = Math.round(projectY(depth) / py);
+      paintParticle(brush, column, row, Math.max(1, Math.round(size / px)), rows, px, py);
+    }
+  }
   function drawGroundParticles(distance) {
     const { spawnChance, length, thickness, opacity } = GROUND_PARTICLES;
     if (opacity <= 0 || spawnChance <= 0) return;
@@ -733,6 +746,7 @@ const Platformer = (() => {
       const columns = Math.max(1, Math.round(size / px));
       paintParticle(context, column, row, columns, rows, px, py);
     }
+    if (carousel) paintForeground(context, distance, distance - halfSpan - .15, distance + halfSpan, px, py, rows);
     context.globalAlpha = 1;
   }
   function paintParticle(brush, column, row, columns, rows, px, py) {
@@ -958,25 +972,69 @@ const Platformer = (() => {
       const lift = menuPlayer.clips.run ? 0 : Math.abs(Math.sin(Math.PI * config.strideCycles * t)) * config.bounce * (1 - t);
       poses.push({ sprite: menuPlayer, x, lift, opacity: 1, name: t < 1 || (runnerView === 'practice' && practiceTempo) ? 'run' : 'idle' });
     }
-    if (!previewPlayer) return poses;
-    const config = CHARACTERS_MENU;
-    const anchor = config.previewX + MENU_TRANSITIONS.positions.characters.x;
-    const stride = Math.PI * distance * config.stridesPerHeight;
-    const sway = Math.sin(stride) * height * playerSettings.stride.sway;
-    const lift = MenuCamera.reducedMotion ? 0 : Math.abs(Math.sin(stride)) * config.strideBounce;
-    function preview(sprite, travel, opacity) {
-      poses.push({ sprite, name: 'run', opacity, x: anchor * width + (sprite.clips.run ? 0 : sway),
-        lift: travel + (sprite.clips.run ? 0 : lift) });
-    }
-    if (previewSwap) {
-      const t = Math.max(0, Math.min(1, (now - previewSwap.at) / config.swapMs));
-      const travel = config.swapTravel * previewSwap.step;
-      preview(previewSwap.player, t * travel, 1 - t);
-      preview(previewPlayer, -(1 - t) * travel, t);
-    } else {
-      preview(previewPlayer, 0, 1);
-    }
     return poses;
+  }
+
+  const previewConfig = CHARACTERS_MENU.carousel;
+  const front = { x: 0, rise: 0, scale: 1, opacity: 1 };
+  function previewHeight(sprite) {
+    const frame = sprite.clips.run?.frames[0] ?? sprite;
+    const aspect = frame.pixelHeight ? frame.pixelWidth / frame.pixelHeight : 1;
+    return Math.min(previewConfig.maxHeight, previewConfig.maxWidth * width / (height * aspect),
+      runnerHeight(sprite) * previewConfig.scale);
+  }
+  function placeRunnerDetails() {
+    const { feet, maxHeight, detailsGap, reserveFraction } = previewConfig;
+    const h = previewHeight(carousel.players[carousel.target]);
+    const bottom = 1 - feet + h + detailsGap + (maxHeight - h) * reserveFraction;
+    canvas.closest('.score-screen').style.setProperty('--runner-details-bottom', bottom * 100 + '%');
+  }
+  function carouselPosition(now) {
+    const { from, target, started } = carousel;
+    if (MenuCamera.reducedMotion || previewConfig.durationMs <= 0) return target;
+    const t = Math.max(0, Math.min(1, (now - started) / previewConfig.durationMs));
+    if (t === 1) return target;
+    return from + (target - from) * (1 - Math.cos(Math.PI * t)) / 2;
+  }
+  function drawCarousel(now, cameraX, distance) {
+    const camera = MENU_TRANSITIONS.positions.characters;
+    const left = (camera.x - cameraX) * width;
+    const rows = document.documentElement.dataset.orientation === 'portrait'
+      ? previewConfig.portraitRows ?? previewConfig.rows : previewConfig.rows;
+    const position = carouselPosition(now);
+    const stride = Math.PI * distance * CHARACTERS_MENU.stridesPerHeight;
+    const visible = [];
+    for (let index = 0; index < carousel.players.length; index++) {
+      const depth = Math.abs(index - position);
+      if (depth < rows.length + 1) visible.push({ index, depth });
+    }
+    visible.sort((a, b) => b.depth - a.depth);
+    runnerContext.save();
+    runnerContext.beginPath();
+    runnerContext.rect(left, camera.y * height, width, height);
+    runnerContext.clip();
+    carousel.hits = [];
+    for (const { index, depth } of visible) {
+      const player = carousel.players[index];
+      const sprite = !MenuCamera.reducedMotion && player.clips.run ? runnerFrame(player, 'run', now) : player;
+      if (!sprite.pixelHeight) continue;
+      const row = Math.floor(depth);
+      const near = rows[row - 1] ?? front;
+      const far = rows[row] ?? { ...near, x: near.x + .25, opacity: 0 };
+      const t = depth - row;
+      const mix = key => near[key] + (far[key] - near[key]) * t;
+      const h = previewHeight(player) * mix('scale');
+      const w = h * height / width * sprite.pixelWidth / sprite.pixelHeight;
+      const x = .5 + Math.sign(index - position) * mix('x');
+      const bounce = MenuCamera.reducedMotion || player.clips.run ? 0 :
+        Math.abs(Math.sin(stride)) * CHARACTERS_MENU.strideBounce * mix('scale');
+      const feet = previewConfig.feet - (row === 0 ? far.rise * t * t : mix('rise'));
+      runnerContext.globalAlpha = mix('opacity');
+      PlatformerSprites.draw(runnerContext, sprite, left + (x - w / 2) * width,
+        (camera.y + feet - bounce - h) * height, w * width, h * height);
+      if (position === carousel.target) carousel.hits.push({ index, x, feet, w, h });
+    }
+    runnerContext.restore();
   }
   function drawMenuRunners(now, cameraX, distance = groundDistance, cameraY = MenuCamera.position.y) {
     runnerContext.resetTransform();
@@ -988,7 +1046,7 @@ const Platformer = (() => {
     }
     runnerContext.globalAlpha = 1;
     if (now >= entranceAt + MENU_TRANSITIONS.homeEntrance.durationMs) entranceAt = undefined;
-    if (previewSwap && now >= previewSwap.at + CHARACTERS_MENU.swapMs) previewSwap = undefined;
+    if (carousel) drawCarousel(now, cameraX, distance);
   }
   function obstacleRange(action, distance) {
     if (!action.obstacle) return { approach: 0, clear: true };
@@ -1087,7 +1145,7 @@ const Platformer = (() => {
     const startCloud = cloudDistance;
     const seconds = duration / 1000;
     const cloudTravel = duration / idleBeatMs * cloudBeatDistance;
-    const warmth = ({ x, y }) => y === 0 ? Math.max(0, Math.min(1, x / MENU_TRANSITIONS.positions.characters.x)) : 0;
+    const warmth = ({ x, y }) => y >= 0 ? Math.max(0, Math.min(1, x / MENU_TRANSITIONS.positions.characters.x)) : 0;
     const fromWarmth = warmth(from);
     const warmthChange = warmth(to) - fromWarmth;
     const groundAt = offset => {
@@ -1109,7 +1167,7 @@ const Platformer = (() => {
   function startMenuScene(startTime) {
     menuMove.startTime = startTime;
     cancelAnimationFrame(menuMove.runnerRequest);
-    if (menuPlayer || previewPlayer) drawMovingRunners(Math.max(startTime, document.timeline.currentTime ?? startTime));
+    if (menuPlayer || carousel) drawMovingRunners(Math.max(startTime, document.timeline.currentTime ?? startTime));
     for (const animation of menuMove.animations) animation.startTime = startTime;
   }
   // Match the camera's linear interpolation between sampled keyframes while
@@ -1146,7 +1204,7 @@ const Platformer = (() => {
     const world = document.createElement('div');
     world.className = 'menu-scene-world';
     viewport.replaceChildren(world);
-    runnerLayer.hidden = canvas.hidden || (!menuPlayer && !previewPlayer);
+    runnerLayer.hidden = canvas.hidden || (!menuPlayer && !carousel);
     const animate = (element, frames) => {
       animations.push(element.animate(frames, { duration, fill: 'both' }));
     };
@@ -1224,7 +1282,8 @@ const Platformer = (() => {
       const bottom = canvas.height - rows;
       // Ground projection is linear with depth, so one shear gives each row its own scroll speed.
       const spreadPerPixel = bottom > top ? perspectiveSpread / ((bottom - top) * py) : 0;
-      plate(groundTravel, top * py - glowMargin, height + glowMargin, (brush, origin) => {
+      const extra = carousel ? MENU_TRANSITIONS.positions.characters.y : 0;
+      plate(groundTravel, top * py - glowMargin, height * (1 + extra) + glowMargin, (brush, origin) => {
         brush.globalAlpha = GROUND_PARTICLES.opacity;
         brush.fillStyle = GAME_THEME.ledColor;
         for (const { x, fraction, size } of particles.items) {
@@ -1232,6 +1291,7 @@ const Platformer = (() => {
           const row = Math.round(bottom - fraction * (bottom - top));
           paintParticle(brush, column, row, Math.max(1, Math.round(size / px)), rows, px, py);
         }
+        if (extra) paintForeground(brush, origin, left - .15, right + .15, px, py, rows);
       }, spreadPerPixel, top * py);
     }
     if (beatLineStamp) addMenuBeatLines(world, animate, frames, left, right, horizonY);
@@ -1304,7 +1364,7 @@ const Platformer = (() => {
       }
       if (!sceneryPlan) drawClouds(camera, cameraShift);
       const groundVisible = camera.y > -layout['ground-line'] && camera.y < 1;
-      runnerLayer.hidden = !!run || !groundVisible || (!menuPlayer && !previewPlayer);
+      runnerLayer.hidden = !!run || !groundVisible || (!menuPlayer && !carousel);
       if (groundVisible) {
         if (frameObserver) groundStart = performance.now();
         if (sceneryPlan) {
@@ -1389,15 +1449,21 @@ const Platformer = (() => {
       practiceTempo = bpm;
       invalidate();
     },
-    previewRunner(runner, { previous, step } = {}) {
-      // Home and preview can show the same animal in different clips at once.
-      const outgoing = previewPlayer;
-      previewPlayer = Object.assign(Object.create(runnerSprite(runner)), { clip: null });
-      previewSwap = previous && CHARACTERS_MENU.swapMs > 0 && !MenuCamera.reducedMotion ?
-        { player: outgoing ?? runnerSprite(previous), step, at: performance.now() } : undefined;
+    previewRunner(runner) {
+      const target = CHARACTERS_MENU.options.indexOf(runner);
+      const now = performance.now();
+      // Keep separate clip clocks when the home runner and preview are both visible.
+      const players = carousel?.players ?? CHARACTERS_MENU.options.map(option =>
+        Object.assign(Object.create(runnerSprite(option)), { clip: null }));
+      carousel = { players, target, from: carousel ? carouselPosition(now) : target, started: now, hits: [] };
+      placeRunnerDetails();
       invalidate();
     },
-    hidePreview() { previewPlayer = previewSwap = undefined; },
+    previewAt(x, y) {
+      return carousel?.hits.findLast(hit => Math.abs(x - hit.x) <= hit.w / 2 + .02 &&
+        y >= hit.feet - hit.h - .035 && y <= hit.feet + .02)?.index;
+    },
+    hidePreview() { carousel = undefined; },
     setVisible(visible) {
       if (visible === !canvas.hidden) return;
       canvas.hidden = !visible;

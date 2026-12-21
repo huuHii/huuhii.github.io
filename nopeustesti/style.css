@@ -239,7 +239,7 @@ body::before, .startup-splash {
 }
 .lobby-top { top:var(--lobby-row-offset); }
 .lobby-bottom { bottom:var(--lobby-row-offset); }
-:root[data-gamepad]:is([data-button-layout="UP/DOWN/B/A"], [data-button-layout="DOWN/UP/B/A"]):not([data-pi-mode]) .lobby-item-play .camera-arrow { order:-1; }
+:root[data-gamepad]:is([data-button-layout="UP/DOWN/O/X"], [data-button-layout="DOWN/UP/O/X"]):not([data-pi-mode]) .lobby-item-play .camera-arrow { order:-1; }
 .lobby-row[hidden], .profile-editor[hidden] { display:none; }
 .lobby-profile-icon { display:inline-block; width:1em; height:1em; flex:none; background:var(--led-color);
   -webkit-mask:url('assets/ui/profile-icon.png') center / contain no-repeat; mask:url('assets/ui/profile-icon.png') center / contain no-repeat;
@@ -380,6 +380,14 @@ body::before, .startup-splash {
   position:absolute; top:var(--customize-details-top); inset-inline:var(--led-padding-x);
   display:grid; justify-items:center; gap:var(--customize-details-gap);
 }
+.customize-runner-content { container-type:size; }
+.customize-runner-content .customize-details {
+  top:auto; bottom:var(--runner-details-bottom);
+  display:flex; flex-direction:column; align-items:center;
+}
+.customize-description:empty { display:none; }
+.score-screen { touch-action:none; }
+.menu-edge-row .camera-hint:has([data-arrow]) { pointer-events:auto; cursor:pointer; }
 .customize-name {
   margin:0;
   font:inherit; font-size:var(--customize-name-size); text-align:center; text-transform:uppercase;

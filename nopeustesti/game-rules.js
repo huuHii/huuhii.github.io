@@ -1,12 +1,19 @@
 /* Acceleration milestones use cue positions. In Marathon they restart at each checkpoint. */
 const SPRINT_RULES = {
-  startingBpm: 67,
+  startingBpm: 60,
   maxBpm: 600,
   milestones: [
-    { at: 0, everyBeeps: 1, bpmIncrease: 1 },
-    { at: 50, everyBeeps: 2, bpmIncrease: 1 },
-    { at: 100, everyBeeps: 4, bpmIncrease: 1 },
-    { at: 200, everyBeeps: 8, bpmIncrease: 1 }
+    { at: 0, everyBeeps: 1, bpmIncrease: 4 },
+    { at: 10, everyBeeps: 1, bpmIncrease: 2 },
+    { at: 25, everyBeeps: 1, bpmIncrease: 1 },
+    // at: 50, everyBeeps: 1, bpmIncrease: 1 },
+    { at: 100, everyBeeps: 2, bpmIncrease: 1 },
+    { at: 150, everyBeeps: 4, bpmIncrease: 1 },
+    { at: 200, everyBeeps: 8, bpmIncrease: 1 },
+    { at: 250, everyBeeps: 12, bpmIncrease: 1 },
+    { at: 300, everyBeeps: 16, bpmIncrease: 1 },
+    { at: 350, everyBeeps: 24, bpmIncrease: 1 },
+    { at: 400, everyBeeps: 32, bpmIncrease: 1 }
   ]
 };
 

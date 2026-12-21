@@ -55,8 +55,8 @@ const SETTINGS_MENU = {
       label: 'BUTTON LAYOUT',
       id: 'buttonLayout',
       type: 'choice',
-      options: ['ARROWS', 'UP/DOWN/B/A', 'DOWN/UP/B/A', 'B/DOWN/UP/A', 'ROUND'],
-      defaultValue: 'UP/DOWN/B/A'
+      options: ['ARROWS', 'UP/DOWN/O/X', 'DOWN/UP/O/X', 'O/DOWN/UP/X', 'ROUND'],
+      defaultValue: 'UP/DOWN/O/X'
     },
     {
       label: 'BUTTON COLOURS',

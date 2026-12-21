@@ -130,7 +130,10 @@
     for (const setting of SETTINGS_MENU.rows) {
       const saved = readPreference(setting.id);
       if (setting.type === 'choice') {
-        const value = setting === buttonLayout && saved === 'GAMEPAD' ? setting.defaultValue : saved;
+        let value = saved;
+        if (setting === buttonLayout) {
+          value = saved === 'GAMEPAD' ? setting.defaultValue : saved?.replace(/\bB\b/, 'O').replace(/\bA\b/, 'X');
+        }
         const index = setting.options.indexOf(value ?? setting.defaultValue);
         if (index >= 0) settingsSelections.set(setting, index);
       } else if (setting.type === 'level' && saved !== null) {
@@ -317,7 +320,7 @@
     target.style.setProperty('--customize-name-size', config.nameSize);
     if (config.descriptionSize) target.style.setProperty('--customize-description-size', config.descriptionSize);
     if (config.priceSize) target.style.setProperty('--customize-price-size', config.priceSize);
-    target.style.setProperty('--customize-details-top', config.detailsTop);
+    if (config.detailsTop) target.style.setProperty('--customize-details-top', config.detailsTop);
     target.style.setProperty('--customize-details-gap', config.detailsGap);
     if (config.detailSize) target.style.setProperty('--customize-detail-size', config.detailSize);
     if (config.detailTop) target.style.setProperty('--customize-detail-top', config.detailTop);
@@ -514,9 +517,10 @@
   }
 
   function setRunnerIndex(step) {
-    const previous = runners[runnerIndex];
-    runnerIndex = (runnerIndex + step + runners.length) % runners.length;
-    Platformer.previewRunner(runners[runnerIndex], { previous, step });
+    const next = Math.max(0, Math.min(runners.length - 1, runnerIndex + step));
+    if (next === runnerIndex) return;
+    runnerIndex = next;
+    Platformer.previewRunner(runners[runnerIndex]);
     drawCharacters();
     announcement.textContent = runners[runnerIndex].name;
   }
@@ -913,7 +917,7 @@
     const steps = [modeTitle()];
     for (const prompt of [LOBBY_UI.pressToStart, LOBBY_UI.holdToPractice]) {
       const text = GameButtons.isGamepad && Array.isArray(prompt.text)
-        ? prompt.text.map(part => part === LOBBY_RIGHT_ARROW ? 'A' : part) : prompt.text;
+        ? prompt.text.map(part => part === LOBBY_RIGHT_ARROW ? 'X' : part) : prompt.text;
       steps.push({ ...prompt, text, variant: 'lobby-press-play' });
     }
     if (welcome) {
@@ -1046,9 +1050,10 @@
     else completeHold(held, performance.now() - held.startedAt >= held.action.duration);
   });
 
-  document.addEventListener('game-button-press', ({ detail: { color } }) => {
+  document.addEventListener('game-button-press', ({ detail: { color } }) => navigate(directions[color], color));
+
+  function navigate(direction, color) {
     if (blocksInput() || window.GameSession?.blocksMenu) return;
-    const direction = directions[color];
     if (!direction) return;
     cancelHold();
     pendingNameEdit = undefined;
@@ -1080,6 +1085,7 @@
       return;
     }
     const holdAction = menuHolds[view]?.[direction];
+    if (holdAction && !color) return holdAction.tap();
     if (holdAction) return beginHold(direction, holdAction);
     if (view === 'home') {
       go({ left: 'characters', down: 'settings', up: 'highscores' }[direction]);
@@ -1095,11 +1101,12 @@
         const setting = rows[settingsIndex];
         if (setting.type === 'placeholder') return;
         if (setting.type === 'rename') {
+          if (direction === 'right' && !color) return startNameEdit('rename');
           if (direction === 'right') pendingNameEdit = { color, kind: 'rename' };
           return;
         }
         if (setting.type === 'confirm') {
-          if (direction === 'right' && !settingsConfirmed) {
+          if (color && direction === 'right' && !settingsConfirmed) {
             beginHold(direction, {
               duration: setting.holdMs,
               hold: () => {
@@ -1217,7 +1224,17 @@
         announcement.textContent = `${selectedPace(speedMode)?.title ?? 'Starting speed'}, ${previewBpm()} BPM`;
       }
     }
-  });
+  }
+
+  bindScreenControls(document.querySelector('.score-screen'),
+    () => !blocksInput() && !profileMode && !nameEdit && !activeHold && window.GameSession?.phase === 'idle' && view,
+    navigate, (x, y) => {
+      if (view !== 'characters') return;
+      const index = Platformer.previewAt(x, y);
+      if (index === undefined) return;
+      if (index !== runnerIndex) setRunnerIndex(index - runnerIndex);
+      else if (ownsRunner(runners[index].id)) navigate('right');
+    });
 
   window.GameMenu = {
     get current() { return view; },
