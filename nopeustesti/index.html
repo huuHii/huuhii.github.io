@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script src="highscores-config.js?v=42"></script>
   <script src="game-records.js?v=42"></script>
-  <script id="game-build" src="theme.js?v=50"></script>
+  <script id="game-build" src="theme.js?v=51"></script>
   <title>Nopeustesti</title>
   <!-- Preload the small icon masks so first-use icons do not flash while decoding. -->
   <link rel="preload" href="assets/ui/pixel-ui-arrow-left.png" as="image" type="image/png">
@@ -96,7 +96,7 @@
   </main>
   <script src="pixel-handheld-config.js?v=42"></script>
   <script src="pixel-handheld.js?v=42"></script>
-  <script src="graphics-config.js?v=42"></script>
+  <script src="graphics-config.js?v=51"></script>
   <script src="layout.js?v=42"></script>
   <script src="lobby-config.js?v=42"></script>
   <script src="screen-ui.js?v=42"></script>
@@ -129,7 +129,7 @@
   <script src="platformer-sprites.js?v=43"></script>
   <script src="player-animations.js?v=42"></script>
   <script src="world-coins.js?v=42"></script>
-  <script src="platformer.js?v=50"></script>
+  <script src="platformer.js?v=51"></script>
   <script src="game-animations.js?v=42"></script>
   <script src="screen-controls-config.js?v=48"></script>
   <script src="screen-controls.js?v=48"></script>
@@ -137,7 +137,7 @@
   <script src="game.js?v=49"></script>
   <script src="startup.js?v=42"></script>
   <script type="module">
-    const showPerformance = async () => (await import('./perf-overlay.js?v=42')).showPerfOverlay();
+    const showPerformance = async () => (await import('./perf-overlay.js?v=51')).showPerfOverlay();
     if (new URLSearchParams(location.search).get('perf') === '1') showPerformance();
     const bolt = document.querySelector('.corner-bolt.top.right');
     let clicks = 0;

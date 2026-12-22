@@ -12,6 +12,8 @@ export function showPerfOverlay() {
   let windowStart;
   let previousFrame;
   const frameGaps = [];
+  const scene = document.querySelector('.platformer-scene');
+  const renderTimes = [];
   const baselineGaps = [];
   const inputSamples = {
     pointerdown: { frames: 0, max: 0 },
@@ -84,6 +86,7 @@ export function showPerfOverlay() {
     scoreBefore = undefined;
   }
   function recordWorld(now, position, renderStartMs, groundStartMs, groundEndMs, renderEndMs) {
+    renderTimes.push(renderEndMs - renderStartMs);
     if (position === null) {
       displayTap = undefined;
       worldTime = worldPosition = lastStep = tapSteps = undefined;
@@ -177,6 +180,13 @@ export function showPerfOverlay() {
       const p95 = frameGaps[Math.ceil(frameGaps.length * .95) - 1];
       const peak = frameGaps[frameGaps.length - 1];
       let metrics = `${fps} FPS · frame p95/max ${p95.toFixed(1)}/${peak.toFixed(1)} ms`;
+      if (renderTimes.length) {
+        // Time spent issuing draw calls excludes subsequent GPU/compositor work.
+        renderTimes.sort((a, b) => a - b);
+        const renderP95 = renderTimes[Math.ceil(renderTimes.length * .95) - 1];
+        metrics += ` · ${scene.width}×${scene.height} draw JS p95 ${renderP95.toFixed(1)} ms`;
+        renderTimes.length = 0;
+      }
       baselineGaps.sort((a, b) => a - b);
       const baseline = baselineGaps[Math.ceil(baselineGaps.length * .95) - 1];
       if (baseline !== undefined) metrics += ` · outside taps p95 ${baseline.toFixed(1)} ms`;
@@ -227,7 +237,7 @@ export function showPerfOverlay() {
       scoreBefore = undefined;
       hitGaps.length = 0;
       taskObserver?.disconnect();
-      frameGaps.length = baselineGaps.length = longTasks.length = 0;
+      frameGaps.length = baselineGaps.length = renderTimes.length = longTasks.length = 0;
       for (const sample of samples) {
         sample.frames = 0;
         sample.last = undefined;

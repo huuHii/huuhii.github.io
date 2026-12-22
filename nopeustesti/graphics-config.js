@@ -3,12 +3,12 @@ function displayPreference(id, fallback) {
   if (saved === 'true' || saved === 'false') return saved === 'true';
   return fallback;
 }
-const glowOverride = new URLSearchParams(location.search).get('glow');
+const graphicsQuery = new URLSearchParams(location.search);
+const glowOverride = graphicsQuery.get('glow');
 const GRAPHICS_CONFIG = {
   // Halos default off. Append ?glow=1 to compare the same run with them on.
   glowEnabled: ['0', '1'].includes(glowOverride) ? glowOverride === '1' : displayPreference('glow', false),
-  // Upper limit for the scene canvas on desktop and mobile. Devices with a
-  // lower pixel ratio use their native ratio. HUD text is drawn separately.
-  // Use native device pixels by default. Set a numeric cap for a lighter canvas.
-  canvasPixelRatioCap: Infinity
+  // Compare GPU load at ?perf=1&resolution=half without scaling the HUD or shell.
+  canvasPixelRatioCap: Infinity,
+  sceneScale: graphicsQuery.get('perf') === '1' && graphicsQuery.get('resolution') === 'half' ? 0.5 : 1
 };

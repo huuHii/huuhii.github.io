@@ -272,7 +272,7 @@ const Platformer = (() => {
       travelScale *= (0.85 - layout.player.x) * width /
         (0.5 * layout.beatSpacing * height * scaleAt(centerDepth));
     }
-    const ratio = Math.min(GRAPHICS_CONFIG.canvasPixelRatioCap, window.devicePixelRatio || 1);
+    const ratio = Math.min(GRAPHICS_CONFIG.canvasPixelRatioCap, window.devicePixelRatio || 1) * GRAPHICS_CONFIG.sceneScale;
     const size = [width, height, ratio, objectScale, travelScale, perspectiveSpread, GRAPHICS_CONFIG.glowEnabled].join('/');
     const geometryChanged = sceneGeometry !== size;
     if (geometryChanged) {
@@ -1391,7 +1391,8 @@ const Platformer = (() => {
       }
       if (!sceneryPlan) drawClouds(camera, cameraShift);
       const groundVisible = camera.y > -layout['ground-line'] && camera.y < 1;
-      runnerLayer.hidden = !!run || !groundVisible || (!menuPlayer && !carousel);
+      // Setting hidden=true again mutates the HUD on every gameplay frame.
+      runnerLayer.toggleAttribute('hidden', !!run || !groundVisible || (!menuPlayer && !carousel));
       if (groundVisible) {
         if (frameObserver) groundStart = performance.now();
         if (sceneryPlan) {
