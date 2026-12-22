@@ -184,7 +184,7 @@ export function showPerfOverlay() {
         // Time spent issuing draw calls excludes subsequent GPU/compositor work.
         renderTimes.sort((a, b) => a - b);
         const renderP95 = renderTimes[Math.ceil(renderTimes.length * .95) - 1];
-        metrics += ` · ${scene.width}×${scene.height} draw JS p95 ${renderP95.toFixed(1)} ms`;
+        metrics += ` · ${scene.width}×${scene.height} draw JS p95/max ${renderP95.toFixed(1)}/${renderTimes[renderTimes.length - 1].toFixed(1)} ms`;
         renderTimes.length = 0;
       }
       baselineGaps.sort((a, b) => a - b);
@@ -215,7 +215,7 @@ export function showPerfOverlay() {
         metrics += ` · long tasks ${Math.round(busyMs)} ms/s`;
       }
 
-      overlay.textContent = `${LOBBY_UI.version} · ${Platformer.renderer} · Display taps ${displayTaps.length} · ${metrics}`;
+      overlay.textContent = `${LOBBY_UI.version} · ${Platformer.renderer} · ${Platformer.motionMode} · Display taps ${displayTaps.length} · ${metrics}`;
       frameGaps.length = 0;
       baselineGaps.length = 0;
       windowStart = now;

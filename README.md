@@ -45,3 +45,13 @@ Build v6 applies the same approach to menu camera moves. The panels, sky, ground
 Builds 50 and 51 defaulted to canvas scrolling. Their optional object renderer also applied a camera and braking correction through an inherited CSS property on animation frames. Build 52 restores browser-animated scenery from the first cue of regular play. Each plan projects travel and camera motion through the next cue with 100 ms of headroom. New beats, confirmed actions and geometry changes refresh the plan. The preview uses a copy of the runner state and cannot advance scoring or consume inputs.
 
 Compare `/nopeustesti/?v=52&perf=1` (Object layers) with `/nopeustesti/?v=52&perf=1&ground=canvas` on the same device. Check the first cue, an empty display tap, a delayed correct press, rotation and the transition to a fall. The overlay measures callback timing. Watch the moving ground and obstacles separately because browser animations can continue during a delayed callback.
+
+### Build 53 motion checks
+
+Use the same mode, pace and theme for each iPhone run. Confirm the motion label in the overlay. Compare FPS during READY, the first beep before touching anything, and several correct presses.
+
+- `?v=53&perf=1` uses normal adaptive travel with braking and catch-up.
+- `?v=53&perf=1&motion=clock` follows the cue clock directly. Camera movement and animation refreshes on cues and hits stay enabled.
+- `?v=53&perf=1&motion=steady` also disables the response camera and plans eight beats at once. Tempo changes and resizing can still require a fresh plan.
+
+The latter two modes are visual diagnostics. Late actions can appear after the obstacle has passed. Cue scheduling and scoring stay active. The overlay's draw JS maximum includes animation setup that the 95th percentile can miss. It excludes subsequent browser compositing.

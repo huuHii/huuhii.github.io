@@ -12,7 +12,12 @@ const Platformer = (() => {
   runnerLayer.append(runnerCanvas);
   let menuMove;
   // WebKit can delay canvas frames on touch. Keep scrolling on the compositor.
-  const groundMode = new URLSearchParams(location.search).get('ground') ?? 'objects';
+  const query = new URLSearchParams(location.search);
+  const groundMode = query.get('ground') ?? 'objects';
+  // Diagnostic runs keep the scoring clock, sounds and cue sequence unchanged.
+  const motionTest = query.get('perf') === '1' ? query.get('motion') : null;
+  const steady = motionTest === 'steady';
+  const clockOnly = steady || motionTest === 'clock';
   const testCssGround = groundMode === 'css' || groundMode === 'compare' || groundMode === 'objects';
   const groundTileWidth = 128; // matches the repeating texture in .scrolling-ground-test
   let groundStrip, groundMotion, groundUntil = 0;
@@ -54,7 +59,54 @@ const Platformer = (() => {
     scenery.clear();
     sceneryPlan = undefined;
   }
+  // Simplify once before copying the same trajectory to every scenery layer.
+  // Split at the worst sample until linear interpolation stays within 0.15 CSS px.
+  function simplifyTravel(samples) {
+    const tolerance = 0.15 / (height * scaleAt(0) * layout.beatSpacing);
+    const result = [samples[0]];
+    function segment(first, last) {
+      const a = samples[first], b = samples[last];
+      const slope = (b.beat - a.beat) / (b.time - a.time);
+      let worst = tolerance, split;
+      for (let i = first + 1; i < last; i++) {
+        const point = samples[i];
+        const error = Math.abs(point.beat - a.beat - slope * (point.time - a.time));
+        if (error > worst) {
+          worst = error;
+          split = i;
+        }
+      }
+      if (split === undefined) result.push(b);
+      else {
+        segment(first, split);
+        segment(split, last);
+      }
+    }
+    segment(0, samples.length - 1);
+    return result;
+  }
+  function planSteadyTravel() {
+    // One animation spans several cues. Only the startup ramp is nonlinear.
+    const origin = run.beats;
+    const beats = [];
+    if (origin === 1 && run.rampBeats) {
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16;
+        beats.push({ time: run.beatMs * run.rampBeats * t, beat: run.rampBeats * (1 + t * t) / 2 });
+      }
+    } else beats.push({ time: 0, beat: 0 });
+    let elapsed = run.beatMs;
+    for (let i = 1; i <= 8; i++) {
+      beats.push({ time: elapsed, beat: i });
+      if (i < 8) elapsed += 60000 / run.bpmAt(origin + i);
+    }
+    sceneryPlan = { beats, elapsed, startedAt: run.startedAt,
+      worldStart: beatOrigin + origin * layout.beatSpacing,
+      cloudStart: run.cloudOrigin + origin * cloudBeatDistance };
+    groundUntil = run.startedAt + elapsed;
+  }
   function planScenery(now) {
+    if (steady) return planSteadyTravel();
     // Predict the current response until the next cue, plus headroom for a late
     // timer. A scored press changes the braking limit and invalidates this plan.
     const preview = { ...run };
@@ -74,7 +126,7 @@ const Platformer = (() => {
         beats.push({ time: i === steps ? elapsed : time, beat });
       }
     }
-    sceneryPlan = { beats, elapsed, startedAt: now,
+    sceneryPlan = { beats: simplifyTravel(beats), elapsed, startedAt: now,
       worldStart: beatOrigin + origin * layout.beatSpacing,
       cloudStart: run.cloudOrigin + origin * cloudBeatDistance };
     groundUntil = now + elapsed;
@@ -363,6 +415,10 @@ const Platformer = (() => {
     const clockPosition = cuePosition(now, state);
     const elapsed = Math.max(0, clockPosition - state.clockPosition);
     state.clockPosition = Math.max(state.clockPosition, clockPosition);
+    if (clockOnly) {
+      state.position = state.clockPosition;
+      return;
+    }
     const { graceBeats, brakeBeats, speedSmoothingBeats, maxRate } = settings.timingTravel;
     const target = state.clockPosition - graceBeats - state.responseDelay;
     const targetRate = Math.min(maxRate, Math.max(0, 1 + target - state.position));
@@ -455,7 +511,7 @@ const Platformer = (() => {
     } else if (run) {
       advanceRunPosition(now);
       groundDistance = runnerDistance();
-      cameraNudge = nextCameraNudge(now, elapsed, cameraNudge);
+      if (!steady) cameraNudge = nextCameraNudge(now, elapsed, cameraNudge);
     } else if (!MenuCamera.reducedMotion) {
       const { x, y } = MenuCamera.position;
       if (practiceTempo) {
@@ -648,8 +704,12 @@ const Platformer = (() => {
       beats.forEach(({ time, beat }) => {
         frames.push({ offset: time / elapsed, transform: `translateX(${x - beat * pixelsPerBeat}px)` });
       });
-      node.motion?.cancel();
-      node.motion = node.element.animate(frames, { duration: elapsed, fill: 'both' });
+      if (node.motion) {
+        node.motion.effect.setKeyframes(frames);
+        node.motion.effect.updateTiming({ duration: elapsed });
+      } else {
+        node.motion = node.element.animate(frames, { duration: elapsed, fill: 'both' });
+      }
       node.motion.startTime = startedAt;
       node.plan = sceneryPlan;
     }
@@ -1149,7 +1209,7 @@ const Platformer = (() => {
     const beat = actionBeat(cueBeat);
     actions.push({ color, beat, obstacle: obstacles.find(obstacle => obstacle.beat === beat), coins: coinGroups.get(beat) });
     run.confirmedCue = cueBeat;
-    if (!run.pi) {
+    if (!run.pi && !steady) {
       const cue = run.pendingCues.shift();
       if (cue) {
         const delay = responseBeats(cue, at);
@@ -1478,6 +1538,7 @@ const Platformer = (() => {
     drawMenuArrival,
     setFrameObserver(observer) { frameObserver = observer; },
     get renderer() { return sceneryPlan ? 'Object layers' : groundMotion ? 'Strip + canvas objects' : 'Canvas'; },
+    get motionMode() { return steady ? 'steady' : clockOnly ? 'clock' : 'adaptive'; },
     enterRunner(runner, view) {
       menuPlayer = runnerSprite(runner);
       runnerView = view;
@@ -1590,10 +1651,10 @@ const Platformer = (() => {
       run.startedAt = scheduledAt;
       run.beatMs = nextBeat - scheduledAt;
       run.followingBeatMs = followingBeatMs;
-      if (tempoChanged || sceneryPlan) groundUntil = 0;
+      if (tempoChanged || (sceneryPlan && !steady)) groundUntil = 0;
     },
     cueLit(litAt) {
-      run.pendingCues.push({ litAt, durations: cueDurations() });
+      if (!steady) run.pendingCues.push({ litAt, durations: cueDurations() });
     },
     trip(recoveryMs = null) {
       if (!run || (recoveryMs === null && (MenuCamera.reducedMotion || document.hidden))) {
