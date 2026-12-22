@@ -17,11 +17,39 @@ const Platformer = (() => {
   let groundStrip, groundMotion, groundUntil = 0;
   let sceneryPlan;
   const scenery = new Map();
-  function clearScenery() {
-    for (const { element, motion } of scenery.values()) {
-      motion.cancel();
-      element.remove();
+  // Keep a small reserve of matching backing stores only for the current run.
+  const spareCanvases = [];
+  function sceneryCanvas(w, h) {
+    const index = spareCanvases.findIndex(image => image.width === w && image.height === h);
+    if (index >= 0) {
+      const image = spareCanvases.splice(index, 1)[0];
+      image.style.cssText = '';
+      const brush = image.getContext('2d');
+      brush.resetTransform();
+      brush.clearRect(0, 0, w, h);
+      return image;
     }
+    const image = document.createElement('canvas');
+    image.width = w;
+    image.height = h;
+    return image;
+  }
+  function removeScenery({ element, motion }, reuse) {
+    motion.cancel();
+    element.remove();
+    const image = element.querySelector('canvas');
+    if (!image) return;
+    if (reuse && spareCanvases.length < 32 && image.width * image.height <= 65536) {
+      image.remove();
+      spareCanvases.push(image);
+    } else {
+      image.width = 0;
+    }
+  }
+  function clearScenery() {
+    for (const node of scenery.values()) removeScenery(node, false);
+    for (const image of spareCanvases) image.width = 0;
+    spareCanvases.length = 0;
     scenery.clear();
     sceneryPlan = undefined;
   }
@@ -33,12 +61,14 @@ const Platformer = (() => {
     let phase = ((atBeat % tile) + tile) % tile;
     let elapsed = 0;
     const frames = [];
-    const beats = [0];
+    const beats = [{ time: 0, beat: 0 }];
+    let previousDuration;
     function point(ms, x) {
       frames.push({ offset: ms, transform: `translateX(${-x}px)` });
     }
     point(0, phase);
-    for (let ahead = 0; ahead < 32; ahead++) {
+    const beatCount = 32;
+    for (let ahead = 0; ahead < beatCount; ahead++) {
       const duration = ahead === 0 ? run.beatMs : 60000 / run.bpmAt(run.beats + ahead);
       if (groundMode !== 'objects') {
         // The diagnostic texture repeats every tile. Both transforms at a wrap show identical pixels.
@@ -50,11 +80,14 @@ const Platformer = (() => {
         phase = (phase + pixelsPerBeat) % tile;
         point(elapsed + duration, phase);
       }
+      // Linear interpolation already covers every beat at a constant tempo.
+      if (ahead && duration !== previousDuration) beats.push({ time: elapsed, beat: ahead });
+      previousDuration = duration;
       elapsed += duration;
-      beats.push(elapsed);
     }
     groundUntil = run.startedAt + elapsed;
     if (groundMode === 'objects') {
+      beats.push({ time: elapsed, beat: beatCount });
       sceneryPlan = { beats, elapsed, worldStart, startedAt: run.startedAt,
         cloudStart: run.cloudOrigin + run.beats * cloudBeatDistance };
     } else {
@@ -562,19 +595,19 @@ const Platformer = (() => {
   function drawScenery(item, x, y, w, h) {
     if (x + w >= -16 && x <= width + 16) drawSprite(context, item, x, y, w, h);
   }
-  function sceneryStamp(sprite, w, h) {
+  function sceneryStamp(sprite, w, h, existing) {
     const stamp = PlatformerSprites.closestStamp(sprite, h);
-    const image = document.createElement('canvas');
     const padX = w * (stamp?.u ?? 0);
     const padY = h * (stamp?.v ?? 0);
     const ratio = canvas.height / height;
-    image.width = Math.max(1, Math.round((w + 2 * padX) * ratio));
-    image.height = Math.max(1, Math.round((h + 2 * padY) * ratio));
+    const image = existing ?? sceneryCanvas(Math.max(1, Math.round((w + 2 * padX) * ratio)),
+      Math.max(1, Math.round((h + 2 * padY) * ratio)));
     const brush = image.getContext('2d');
-    brush.scale(ratio, ratio);
+    if (existing) brush.clearRect(0, 0, image.width / ratio, image.height / ratio);
+    brush.setTransform(ratio, 0, 0, ratio, 0, 0);
     brush.imageSmoothingEnabled = false;
     PlatformerSprites.draw(brush, sprite, padX, padY, w, h);
-    Object.assign(image.style, { position: 'absolute', left: -padX + 'px', top: -padY + 'px',
+    if (!existing) Object.assign(image.style, { position: 'absolute', left: -padX + 'px', top: -padY + 'px',
       width: w + 2 * padX + 'px', height: h + 2 * padY + 'px' });
     return image;
   }
@@ -589,14 +622,14 @@ const Platformer = (() => {
       element.setAttribute('aria-hidden', 'true');
       element.append(create());
       canvas.before(element);
-      node = { element };
+      node = { element, item };
       scenery.set(item, node);
     }
     if (node.plan !== sceneryPlan) {
       const { beats, elapsed, startedAt } = sceneryPlan;
       const frames = [];
       const pixelsPerBeat = height * scaleAt(depth) * layout.beatSpacing * parallax;
-      beats.forEach((time, beat) => {
+      beats.forEach(({ time, beat }) => {
         frames.push({ offset: time / elapsed, transform: `translateX(${x - beat * pixelsPerBeat}px)` });
       });
       node.motion?.cancel();
@@ -668,9 +701,7 @@ const Platformer = (() => {
   function particleArt(columns, rows, px, py) {
     if (GRAPHICS_CONFIG.glowEnabled) {
       const { texture, pad } = PlatformerSprites.prepareParticle(columns, rows);
-      const mark = document.createElement('canvas');
-      mark.width = texture.width;
-      mark.height = texture.height;
+      const mark = sceneryCanvas(texture.width, texture.height);
       mark.getContext('2d').drawImage(texture, 0, 0);
       Object.assign(mark.style, { position: 'absolute', left: -pad * px + 'px', top: -pad * py + 'px',
         width: texture.width * px + 'px', height: texture.height * py + 'px', opacity: GROUND_PARTICLES.opacity });
@@ -682,13 +713,12 @@ const Platformer = (() => {
     return mark;
   }
   function finishSceneryFrame() {
-    for (const [item, node] of scenery) {
+    for (const node of scenery.values()) {
       if (node.visible) {
         node.visible = false;
       } else {
-        node.motion.cancel();
-        node.element.remove();
-        scenery.delete(item);
+        removeScenery(node, true);
+        scenery.delete(node.item);
       }
     }
   }
@@ -938,20 +968,11 @@ const Platformer = (() => {
         const y = projectY(coin.depth + (layout.player.fromBottom + coin.lift) * objectScale + body);
         if (sceneryPlan) {
           const startX = x + (viewDistance - sceneryPlan.worldStart) * height * scale;
-          animateScenery(coin, startX, y - h / 2, coin.depth, () => {
-            const spin = document.createElement('div');
-            spin.style.transform = `translateX(${-w / 2}px)`;
-            for (const [i, frame] of coinFrames.entries()) {
-              const art = sceneryStamp(frame, w, h);
-              spin.append(art);
-              const offsets = [0, i / coinFrames.length, (i + 1) / coinFrames.length, 1];
-              const animation = art.animate(offsets.map((offset, index) => ({
-                offset, opacity: index === 1 ? 1 : 0, easing: 'steps(1, end)'
-              })), { duration: coinFrames.length * 1000 / COINS_CONFIG.sprite.fps, iterations: Infinity });
-              animation.startTime = 0;
-            }
-            return spin;
-          }, { front: !behindPlayer, collectible: true });
+          // All frames share dimensions. Repaint only when the spin advances.
+          const art = animateScenery(coin, startX, y - h / 2, coin.depth,
+            () => sceneryImage(sprite, w, h, -w / 2), { front: !behindPlayer, collectible: true });
+          if (art.frame && art.frame !== sprite) sceneryStamp(sprite, w, h, art.firstElementChild);
+          art.frame = sprite;
         } else {
           PlatformerSprites.draw(context, sprite, x - w / 2, y - h / 2, w, h);
         }
@@ -1184,23 +1205,28 @@ const Platformer = (() => {
     if (progress < 1) menuMove.runnerRequest = requestAnimationFrame(drawMovingRunners);
   }
 
+  function releaseMenuLayers({ viewport, animations }) {
+    for (const animation of animations) animation.cancel();
+    animations.length = 0;
+    // Drop the large transition surfaces before allocating the next scene.
+    for (const image of viewport.querySelectorAll('canvas')) image.width = 0;
+  }
   function finishMenuMove() {
     if (!menuMove) return;
-    const { startTime, duration, groundAt, cloudAt, viewport, animations } = menuMove;
+    const { startTime, duration, groundAt, cloudAt, viewport } = menuMove;
     const now = performance.now();
     const progress = Math.max(0, Math.min(1, ((document.timeline.currentTime ?? now) - startTime) / duration));
     groundDistance = groundAt(progress);
     cloudDistance = cloudAt(progress);
     updatedAt = now;
-    for (const animation of animations) animation.cancel();
+    releaseMenuLayers(menuMove);
     viewport.remove();
     cancelAnimationFrame(menuMove.runnerRequest);
     menuMove = undefined;
   }
   function buildMenuMove() {
     const { cameraFrames, duration, groundAt, cloudAt, viewport, animations } = menuMove;
-    for (const animation of animations) animation.cancel();
-    animations.length = 0;
+    releaseMenuLayers(menuMove);
     const world = document.createElement('div');
     world.className = 'menu-scene-world';
     viewport.replaceChildren(world);

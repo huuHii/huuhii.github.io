@@ -294,19 +294,25 @@ body::before, .startup-splash {
   -webkit-mask-image:var(--scroll-mask);
   mask-image:var(--scroll-mask);
 }
-.run-results-track {
-  display:flex; width:max-content;
-  animation:run-results-scroll-entry var(--results-scroll-entry, 0s) linear,
-    run-results-scroll var(--results-scroll-duration, 0s) linear var(--results-scroll-entry, 0s) infinite;
-}
+.run-results-track { display:grid; width:max-content; }
 .run-results-copy { display:flex; flex:none; gap:var(--results-details-gap); padding-inline-end:var(--results-details-gap); }
+/* Stagger two passes so each copy resets entirely outside the mask. */
+@media (prefers-reduced-motion:no-preference) {
+  .run-results:not([data-pi]) .run-results-copy {
+    grid-area:1 / 1; min-width:var(--results-scroll-start);
+    animation:run-results-scroll calc(2 * var(--results-scroll-period)) linear infinite backwards;
+  }
+  .run-results:not([data-pi]) .run-results-copy[aria-hidden] { animation-delay:var(--results-scroll-period); }
+}
 .run-results-continue {
   padding:0; border:0; background:none; color:inherit; font:inherit;
   letter-spacing:inherit; text-shadow:inherit; pointer-events:auto; cursor:pointer;
   animation:run-results-continue-entry var(--results-continue-entry) ease-out var(--results-continue-delay) backwards;
 }
-@keyframes run-results-scroll { to { transform:translateX(-50%); } }
-@keyframes run-results-scroll-entry { from { transform:translateX(var(--results-scroll-start)); } }
+@keyframes run-results-scroll {
+  from { transform:translateX(var(--results-scroll-start)); }
+  to { transform:translateX(calc(var(--results-scroll-start) - 200%)); }
+}
 @keyframes run-results-continue-entry {
   from { transform:translateX(calc(100% + var(--led-padding-x))); }
 }

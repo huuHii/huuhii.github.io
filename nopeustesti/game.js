@@ -7,6 +7,7 @@
   const banner = document.querySelector('.practice-mode-label');
   const runBar = document.querySelector('.run-bar');
   const barItems = new Map();
+  const coinFormat = new Intl.NumberFormat();
   const { topBar } = GAME_UI;
   for (const [name, value] of Object.entries({
     'top-padding': topBar.topPadding,
@@ -106,7 +107,7 @@
   function renderBarItem(id, value) {
     const item = barItems.get(id);
     if (!item) return;
-    const displayValue = id === 'coins' ? new Intl.NumberFormat().format(Number(value) || 0) : value;
+    const displayValue = id === 'coins' ? coinFormat.format(Number(value) || 0) : value;
     const text = [item.label, displayValue].filter(part => part !== '' && part != null).join(' ');
     if (item.text.textContent !== text) item.text.textContent = text;
   }

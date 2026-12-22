@@ -60,11 +60,11 @@ const ResultsScreen = (() => {
   function setScrollTiming() {
     if (isPi) return;
     const { details } = RESULTS_SCREEN;
-    const width = ticker.clientWidth;
-    if (!width || details.widthsPerSecond <= 0) return;
+    const width = ticker.getBoundingClientRect().width;
+    if (!width || !track.firstElementChild || details.widthsPerSecond <= 0) return;
+    const period = Math.max(width, track.getBoundingClientRect().width) / (width * details.widthsPerSecond);
     section.style.setProperty('--results-scroll-start', `${width}px`);
-    section.style.setProperty('--results-scroll-entry', `${1 / details.widthsPerSecond}s`);
-    section.style.setProperty('--results-scroll-duration', `${track.offsetWidth / (2 * width * details.widthsPerSecond)}s`);
+    section.style.setProperty('--results-scroll-period', `${period}s`);
   }
   const resize = new ResizeObserver(setScrollTiming);
   resize.observe(ticker);
