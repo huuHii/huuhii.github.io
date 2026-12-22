@@ -601,7 +601,7 @@ body::before, .startup-splash {
 .crt-scene:has(.scenery-ground-line:not([hidden])) { z-index:0; }
 .scenery-ground-line ~ .platformer-scene { z-index:2; }
 .composited-scenery { position:absolute; left:0; pointer-events:none; will-change:transform; }
-.scrolling-ground-test, .composited-scenery {
+.scrolling-ground-test {
   translate:calc(var(--game-camera-shift, 0px) * var(--camera-depth-scale, 1)) 0;
 }
 .composited-scenery canvas { image-rendering:pixelated; }

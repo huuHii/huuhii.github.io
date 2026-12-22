@@ -11,8 +11,8 @@ const Platformer = (() => {
   const runnerContext = runnerCanvas.getContext('2d');
   runnerLayer.append(runnerCanvas);
   let menuMove;
-  // Keep the moving world on one canvas. ?ground=objects enables the layer comparison.
-  const groundMode = new URLSearchParams(location.search).get('ground') ?? 'canvas';
+  // WebKit can delay canvas frames on touch. Keep scrolling on the compositor.
+  const groundMode = new URLSearchParams(location.search).get('ground') ?? 'objects';
   const testCssGround = groundMode === 'css' || groundMode === 'compare' || groundMode === 'objects';
   const groundTileWidth = 128; // matches the repeating texture in .scrolling-ground-test
   let groundStrip, groundMotion, groundUntil = 0;
@@ -54,6 +54,31 @@ const Platformer = (() => {
     scenery.clear();
     sceneryPlan = undefined;
   }
+  function planScenery(now) {
+    // Predict the current response until the next cue, plus headroom for a late
+    // timer. A scored press changes the braking limit and invalidates this plan.
+    const preview = { ...run };
+    let nudge = cameraNudge;
+    const elapsed = Math.max(100, run.startedAt + run.beatMs - now + 100);
+    const steps = Math.ceil(elapsed / (1000 / 60));
+    const dt = elapsed / steps;
+    const beats = [{ time: 0, beat: 0 }];
+    const cameraScale = width / (height * scaleAt(centerDepth));
+    const origin = run.position - nudge * cameraScale / layout.beatSpacing;
+    for (let i = 1; i <= steps; i++) {
+      const time = i * dt;
+      advanceRunPosition(now + time, preview);
+      nudge = nextCameraNudge(now + time, dt / 1000, nudge);
+      if (i % 2 === 0 || i === steps) {
+        const beat = preview.position - nudge * cameraScale / layout.beatSpacing - origin;
+        beats.push({ time: i === steps ? elapsed : time, beat });
+      }
+    }
+    sceneryPlan = { beats, elapsed, startedAt: now,
+      worldStart: beatOrigin + origin * layout.beatSpacing,
+      cloudStart: run.cloudOrigin + origin * cloudBeatDistance };
+    groundUntil = now + elapsed;
+  }
   function planGroundMotion() {
     const tile = groundTileWidth;
     const pixelsPerBeat = height * travelScale * layout.beatSpacing;
@@ -62,8 +87,6 @@ const Platformer = (() => {
     let phase = ((atBeat % tile) + tile) % tile;
     let elapsed = 0;
     const frames = [];
-    const beats = [{ time: 0, beat: 0 }];
-    let previousDuration;
     function point(ms, x) {
       frames.push({ offset: ms, transform: `translateX(${-x}px)` });
     }
@@ -71,32 +94,21 @@ const Platformer = (() => {
     const beatCount = 32;
     for (let ahead = 0; ahead < beatCount; ahead++) {
       const duration = ahead === 0 ? run.beatMs : 60000 / run.bpmAt(run.beats + ahead);
-      if (groundMode !== 'objects') {
-        // The diagnostic texture repeats every tile. Both transforms at a wrap show identical pixels.
-        for (let edge = tile - phase; edge <= pixelsPerBeat; edge += tile) {
-          const crossing = elapsed + duration * edge / pixelsPerBeat;
-          point(crossing, tile);
-          point(crossing, 0);
-        }
-        phase = (phase + pixelsPerBeat) % tile;
-        point(elapsed + duration, phase);
+      // The diagnostic texture repeats every tile. Both transforms at a wrap show identical pixels.
+      for (let edge = tile - phase; edge <= pixelsPerBeat; edge += tile) {
+        const crossing = elapsed + duration * edge / pixelsPerBeat;
+        point(crossing, tile);
+        point(crossing, 0);
       }
-      // Linear interpolation already covers every beat at a constant tempo.
-      if (ahead && duration !== previousDuration) beats.push({ time: elapsed, beat: ahead });
-      previousDuration = duration;
+      phase = (phase + pixelsPerBeat) % tile;
+      point(elapsed + duration, phase);
       elapsed += duration;
     }
     groundUntil = run.startedAt + elapsed;
-    if (groundMode === 'objects') {
-      beats.push({ time: elapsed, beat: beatCount });
-      sceneryPlan = { beats, elapsed, worldStart, startedAt: run.startedAt,
-        cloudStart: run.cloudOrigin + run.beats * cloudBeatDistance };
-    } else {
-      for (const frame of frames) frame.offset /= elapsed;
-      groundMotion?.cancel();
-      groundMotion = groundStrip.animate(frames, { duration: elapsed, fill: 'both' });
-      groundMotion.startTime = run.startedAt;
-    }
+    for (const frame of frames) frame.offset /= elapsed;
+    groundMotion?.cancel();
+    groundMotion = groundStrip.animate(frames, { duration: elapsed, fill: 'both' });
+    groundMotion.startTime = run.startedAt;
   }
   function hideGroundStrip() {
     if (!groundStrip || groundStrip.hidden) return;
@@ -109,7 +121,7 @@ const Platformer = (() => {
   function showGroundStrip(now) {
     if (!testCssGround) return false;
     if (!run || run.pi || fall || ((!groundStrip || groundStrip.hidden) && now < run.startedAt) ||
-        (run.beats === 1 && now < run.startedAt + run.rampBeats * run.beatMs)) {
+        (groundMode !== 'objects' && run.beats === 1 && now < run.startedAt + run.rampBeats * run.beatMs)) {
       hideGroundStrip();
       return false;
     }
@@ -132,7 +144,7 @@ const Platformer = (() => {
       }
     }
     if (groundStrip.hidden || now >= groundUntil) {
-      groundStrip.hidden = false;
+      groundStrip.removeAttribute('hidden');
       if (groundMode === 'objects') {
         updateGroundLine();
       } else {
@@ -143,7 +155,8 @@ const Platformer = (() => {
         groundStrip.style.setProperty('--camera-max-right', `${100 * maxRight * depthScale}%`);
         groundStrip.style.setProperty('--camera-max-left', `${100 * Math.max(maxLeft, warningLeft) * depthScale}%`);
       }
-      planGroundMotion();
+      if (groundMode === 'objects') planScenery(now);
+      else planGroundMotion();
     }
     return true;
   }
@@ -328,43 +341,43 @@ const Platformer = (() => {
   }
   watchPixelRatio();
 
-  function cuePosition(now) {
+  function cuePosition(now, state) {
     // The timer may have delivered the new beat before this frame's timestamp,
     // or may still be pending after the boundary. Sample the scheduled timeline.
-    const previous = now < run.startedAt ? run.previousBeat : null;
-    const { beats, startedAt, beatMs } = previous ?? run;
+    const previous = now < state.startedAt ? state.previousBeat : null;
+    const { beats, startedAt, beatMs } = previous ?? state;
     // The timer may be late even though the next tempo is already scheduled.
     const pastBoundary = now - (startedAt + beatMs);
-    if (!previous && pastBoundary >= 0) return beats + 1 + pastBoundary / run.followingBeatMs;
+    if (!previous && pastBoundary >= 0) return beats + 1 + pastBoundary / state.followingBeatMs;
     const fraction = Math.max(0, (now - startedAt) / beatMs);
-    if (beats === 1 && fraction < run.rampBeats) {
+    if (beats === 1 && fraction < state.rampBeats) {
       // With linear acceleration, travel grows with the square of elapsed time.
-      return 1 + (run.rampBeats + fraction ** 2 / run.rampBeats) / 2;
+      return 1 + (state.rampBeats + fraction ** 2 / state.rampBeats) / 2;
     }
     return beats + fraction;
   }
   function actionBeat(cueBeat) {
     return cueBeat + 1;
   }
-  function advanceRunPosition(now) {
-    const clockPosition = cuePosition(now);
-    const elapsed = Math.max(0, clockPosition - run.clockPosition);
-    run.clockPosition = Math.max(run.clockPosition, clockPosition);
+  function advanceRunPosition(now, state = run) {
+    const clockPosition = cuePosition(now, state);
+    const elapsed = Math.max(0, clockPosition - state.clockPosition);
+    state.clockPosition = Math.max(state.clockPosition, clockPosition);
     const { graceBeats, brakeBeats, speedSmoothingBeats, maxRate } = settings.timingTravel;
-    const target = run.clockPosition - graceBeats - run.responseDelay;
-    const targetRate = Math.min(maxRate, Math.max(0, 1 + target - run.position));
-    const rate = run.rate + (targetRate - run.rate) * -Math.expm1(-elapsed / speedSmoothingBeats);
-    const travel = elapsed * (run.rate + rate) / 2;
+    const target = state.clockPosition - graceBeats - state.responseDelay;
+    const targetRate = Math.min(maxRate, Math.max(0, 1 + target - state.position));
+    const rate = state.rate + (targetRate - state.rate) * -Math.expm1(-elapsed / speedSmoothingBeats);
+    const travel = elapsed * (state.rate + rate) / 2;
     // Ease toward the next unconfirmed action line so a late press can still
     // start the full dodge before the obstacle.
-    const limit = actionBeat(run.confirmedCue + 1);
-    const gap = Math.max(0, limit - run.position);
+    const limit = actionBeat(state.confirmedCue + 1);
+    const gap = Math.max(0, limit - state.position);
     const brakeAt = Math.max(0, gap - brakeBeats);
     const remaining = travel <= brakeAt ? gap - travel :
       (gap - brakeAt) * Math.exp(-(travel - brakeAt) / brakeBeats);
-    run.position = limit - remaining;
-    run.rate = rate;
-    run.speed = rate * Math.min(1, remaining / brakeBeats);
+    state.position = limit - remaining;
+    state.rate = rate;
+    state.speed = rate * Math.min(1, remaining / brakeBeats);
   }
   function responseBeats(cue, now) {
     let remainingMs = Math.max(0, now - cue.litAt);
@@ -409,6 +422,22 @@ const Platformer = (() => {
     }
     advanceWorld(now);
   }
+  function nextCameraNudge(now, elapsed, cameraNudge) {
+    const { maxRight, maxLeft, warningLeft, latePressBeats, maxSpeed, smoothingSeconds } = settings.timingCamera;
+    const pending = run.pendingCues[0];
+    const warningRange = GAME_RULES.maxLateBeeps - latePressBeats;
+    const warningProgress = pending && warningRange > 0 ?
+      Math.min(1, Math.max(0, (responseBeats(pending, now) - latePressBeats) / warningRange)) : 0;
+    const warningLimit = Math.max(maxLeft, warningLeft);
+    let targetNudge = warningProgress > 0 ? -maxLeft - (warningLimit - maxLeft) * warningProgress : run.pressNudge;
+    if (run.beats === 1 && run.rampBeats > 0) {
+      targetNudge *= Math.min(1, (now - run.startedAt) / (run.beatMs * run.rampBeats));
+    }
+    const blend = smoothingSeconds > 0 ? -Math.expm1(-elapsed / smoothingSeconds) : 1;
+    const step = (targetNudge - cameraNudge) * blend;
+    const maxStep = maxSpeed * elapsed;
+    return cameraNudge + Math.max(-maxStep, Math.min(maxStep, step));
+  }
   function advanceWorld(now) {
     if (now <= updatedAt) return;
     const elapsed = (now - updatedAt) / 1000;
@@ -426,20 +455,7 @@ const Platformer = (() => {
     } else if (run) {
       advanceRunPosition(now);
       groundDistance = runnerDistance();
-      const { maxRight, maxLeft, warningLeft, latePressBeats, maxSpeed, smoothingSeconds } = settings.timingCamera;
-      const pending = run.pendingCues[0];
-      const warningRange = GAME_RULES.maxLateBeeps - latePressBeats;
-      const warningProgress = pending && warningRange > 0 ?
-        Math.min(1, Math.max(0, (responseBeats(pending, now) - latePressBeats) / warningRange)) : 0;
-      const warningLimit = Math.max(maxLeft, warningLeft);
-      let targetNudge = warningProgress > 0 ? -maxLeft - (warningLimit - maxLeft) * warningProgress : run.pressNudge;
-      if (run.beats === 1 && run.rampBeats > 0) {
-        targetNudge *= Math.min(1, (now - run.startedAt) / (run.beatMs * run.rampBeats));
-      }
-      const blend = smoothingSeconds > 0 ? -Math.expm1(-elapsed / smoothingSeconds) : 1;
-      const step = (targetNudge - cameraNudge) * blend;
-      const maxStep = maxSpeed * elapsed;
-      cameraNudge += Math.max(-maxStep, Math.min(maxStep, step));
+      cameraNudge = nextCameraNudge(now, elapsed, cameraNudge);
     } else if (!MenuCamera.reducedMotion) {
       const { x, y } = MenuCamera.position;
       if (practiceTempo) {
@@ -619,7 +635,6 @@ const Platformer = (() => {
       element.className = 'composited-scenery';
       element.classList.toggle('scenery-coin', collectible);
       element.style.top = y + 'px';
-      element.style.setProperty('--camera-depth-scale', scaleAt(depth) / scaleAt(centerDepth) * parallax);
       element.setAttribute('aria-hidden', 'true');
       element.append(create());
       canvas.before(element);
@@ -1142,6 +1157,7 @@ const Platformer = (() => {
         run.responseDelay = Math.max(0, delay - settings.timingCamera.optimalPressBeats);
       }
       run.rate = run.speed;
+      if (sceneryPlan) groundUntil = 0;
     }
   }
   function beginFall(startedAt, recoveryMs) {
@@ -1377,14 +1393,12 @@ const Platformer = (() => {
       context.save();
       context.translate(0, -Math.round(camera.y * canvas.height) * height / canvas.height);
       const stripActive = showGroundStrip(now);
-      if (stripActive) {
+      if (stripActive && !sceneryPlan) {
         const lag = (run.clockPosition - run.position) * layout.beatSpacing * height;
         const centerScale = scaleAt(centerDepth);
-        // Offset every composited layer by the visual clock's lag, scaled by depth.
-        // The diagnostic strip repeats, so it only needs the residual offset.
+        // The diagnostic strip repeats every tile.
         const tilePhase = (lag * travelScale % groundTileWidth + groundTileWidth) % groundTileWidth;
-        const correction = sceneryPlan ? lag * centerScale :
-          tilePhase * centerScale / travelScale;
+        const correction = tilePhase * centerScale / travelScale;
         const shift = (cameraNudge * width + correction).toFixed(2) + 'px';
         const style = canvas.parentElement.style;
         if (style.getPropertyValue('--game-camera-shift') !== shift) style.setProperty('--game-camera-shift', shift);
@@ -1576,7 +1590,7 @@ const Platformer = (() => {
       run.startedAt = scheduledAt;
       run.beatMs = nextBeat - scheduledAt;
       run.followingBeatMs = followingBeatMs;
-      if (tempoChanged) groundUntil = 0;
+      if (tempoChanged || sceneryPlan) groundUntil = 0;
     },
     cueLit(litAt) {
       run.pendingCues.push({ litAt, durations: cueDurations() });

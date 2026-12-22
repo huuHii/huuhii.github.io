@@ -39,3 +39,9 @@ The player initially reported an obstacle spike on iPad and a period of sustaine
 Build v5 makes object layers the default for regular Classic play on the normal game page. Redundant resize signals with identical geometry no longer rebuild sprite animations, and moving LED messages now use browser-driven transforms. The performance overlay displays both the build number and the active renderer. Verify obstacle motion, text, and the 32-beat handoff on iPhone and iPad before attributing the sustained slowdown to the old render path.
 
 Build v6 applies the same approach to menu camera moves. The panels, sky, ground, and runners share a browser animation timeline. The menu scenery is prepared at departure and the canvas resumes at arrival. Rotation rebuilds the scenery at the current animation time. Settings and Highscores measure their lists before the slide begins. Test `/nopeustesti/?v=6` on iPhone and iPad, including horizontal and vertical moves, and watch for skips at departure and arrival as well as during the slide.
+
+### Build 52 and first-cue scrolling
+
+Builds 50 and 51 defaulted to canvas scrolling. Their optional object renderer also applied a camera and braking correction through an inherited CSS property on animation frames. Build 52 restores browser-animated scenery from the first cue of regular play. Each plan projects travel and camera motion through the next cue with 100 ms of headroom. New beats, confirmed actions and geometry changes refresh the plan. The preview uses a copy of the runner state and cannot advance scoring or consume inputs.
+
+Compare `/nopeustesti/?v=52&perf=1` (Object layers) with `/nopeustesti/?v=52&perf=1&ground=canvas` on the same device. Check the first cue, an empty display tap, a delayed correct press, rotation and the transition to a fall. The overlay measures callback timing. Watch the moving ground and obstacles separately because browser animations can continue during a delayed callback.
