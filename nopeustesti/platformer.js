@@ -11,7 +11,8 @@ const Platformer = (() => {
   const runnerContext = runnerCanvas.getContext('2d');
   runnerLayer.append(runnerCanvas);
   let menuMove;
-  const groundMode = new URLSearchParams(location.search).get('ground') ?? 'objects';
+  // Keep the moving world on one canvas. ?ground=objects enables the layer comparison.
+  const groundMode = new URLSearchParams(location.search).get('ground') ?? 'canvas';
   const testCssGround = groundMode === 'css' || groundMode === 'compare' || groundMode === 'objects';
   const groundTileWidth = 128; // matches the repeating texture in .scrolling-ground-test
   let groundStrip, groundMotion, groundUntil = 0;
@@ -832,7 +833,7 @@ const Platformer = (() => {
     brush.translate(left, 0);
     PlatformerSprites.drawGroundGlow(brush, right - left, y, pixel);
     brush.restore();
-    const groundLine = new Path2D();
+    brush.beginPath();
     let cursor = left;
     for (const bump of bumps.items) {
       if (!bump.sprite?.image.naturalWidth) continue;
@@ -840,13 +841,13 @@ const Platformer = (() => {
       const w = bumpWidth(bump.sprite, pixel, px);
       if (x >= right) break;
       if (x + w <= left) continue;
-      if (x > cursor) groundLine.rect(cursor, y, x - cursor, pixel);
+      if (x > cursor) brush.rect(cursor, y, x - cursor, pixel);
       const h = bump.sprite.image.naturalHeight * pixel;
       drawSprite(brush, bump, x, y + pixel - h, w, h);
       cursor = Math.max(cursor, x + w);
     }
-    if (cursor < right) groundLine.rect(cursor, y, right - cursor, pixel);
-    brush.fill(groundLine);
+    if (cursor < right) brush.rect(cursor, y, right - cursor, pixel);
+    brush.fill();
     brush.restore();
   }
   function obstacleSize({ type, depth }) {

@@ -13,7 +13,8 @@ const SPRINT_RULES = {
     { at: 250, everyBeeps: 12, bpmIncrease: 1 },
     { at: 300, everyBeeps: 16, bpmIncrease: 1 },
     { at: 350, everyBeeps: 24, bpmIncrease: 1 },
-    { at: 400, everyBeeps: 32, bpmIncrease: 1 }
+    { at: 400, everyBeeps: 32, bpmIncrease: 1 },
+    { at: 500, everyBeeps: 64, bpmIncrease: 1 },
   ]
 };
 
