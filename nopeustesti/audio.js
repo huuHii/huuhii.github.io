@@ -8,8 +8,8 @@ const GAME_AUDIO = {
   effects: {
     transition: 'sfx/menu-transition.wav',
     coin: 'sfx/retrocoin2.wav', whoosh: 'sfx/whoosh-quick-trimmed.wav', roll: 'sfx/jump.wav',
-    tick: 'sfx/tick.wav?v=2', scoreTick: 'sfx/score-tick.wav?v=3', scoreLand: 'sfx/score-land.mp3',
-    unlockHighscore: 'sfx/unlock-highscore-sound.mp3', purchase: 'sfx/purchase.wav'
+    tick: 'sfx/tick.wav?v=2', scoreTick: 'sfx/score-tick.wav?v=3', scoreLand: 'sfx/score-land.mp3?v=1',
+    unlockHighscore: 'sfx/unlock-highscore-sound.mp3?v=1', purchase: 'sfx/purchase.wav'
   },
   tones: { red: 'd#3_1.mp3', yellow: 'g#3_1.mp3', blue: 'd#4_1.mp3', green: 'g#4_1.mp3' }
 };
@@ -233,7 +233,7 @@ const GAME_AUDIO = {
     press: () => play(GAME_AUDIO.sounds.press, 'clackVolume'),
     release: () => play(GAME_AUDIO.sounds.release, 'clackVolume'),
     menuEffect: name => play(GAME_AUDIO.effects[name], 'sfxVolume', 10 ** (1.5 / 20)),
-    effect: name => play(GAME_AUDIO.effects[name], 'sfxVolume', name === 'coin' ? 0.7 : name === 'whoosh' ? 1.15 : 1),
+    effect: name => play(GAME_AUDIO.effects[name], 'sfxVolume', name === 'coin' ? 0.7 : name === 'whoosh' ? 1.15 : name === 'scoreLand' ? 0.794 : 1),
     tone: color => play(GAME_AUDIO.tones[color], 'beepVolume'),
     gameOver: () => play(GAME_AUDIO.sounds.gameOver, 'beepVolume'),
     stopTone() {

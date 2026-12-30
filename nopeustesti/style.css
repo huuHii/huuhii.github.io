@@ -63,7 +63,7 @@ body::before, .startup-splash {
 }
 .score-screen {
   --led-glow:color-mix(in srgb, var(--icon-glow-color) var(--icon-glow-opacity), transparent);
-  --led-filter:url(#led-icon-glow);
+  --led-filter:none;
   position:absolute; inset:var(--screen-inset); border-radius:var(--glass-radius);
   overflow:hidden; isolation:isolate; container-type:size; background:var(--screen-color); }
 .display-housing { position:absolute; }
@@ -78,7 +78,9 @@ body::before, .startup-splash {
 .crt-scene:not(:has(.platformer-scene[hidden])), .crt-hud { filter:var(--crt-curvature, none); }
 .crt-hud { z-index:2; }
 .menu-runner-layer { position:absolute; inset:0; z-index:3; overflow:hidden; pointer-events:none; }
-.menu-runner-layer > canvas { display:block; width:100%; height:100%; }
+.menu-runner-world { position:absolute; inset:0; }
+.menu-runner-world canvas { position:absolute; top:0; left:0; image-rendering:pixelated; transform-origin:0 0; }
+.menu-runner-preview { position:absolute; width:100%; height:100%; overflow:hidden; }
 /* Clip the camera's moving content before it reaches the stationary CRT filter. */
 /* HUD cqh units use a width-limited height; camera pages still fill the glass. */
 .hud-sizing { width:100%; height:var(--hud-height, 100%); container-type:size; }
@@ -243,7 +245,7 @@ body::before, .startup-splash {
 .lobby-row[hidden], .profile-editor[hidden] { display:none; }
 .lobby-profile-icon { display:inline-block; width:1em; height:1em; flex:none; background:var(--led-color);
   -webkit-mask:url('assets/ui/profile-icon.png') center / contain no-repeat; mask:url('assets/ui/profile-icon.png') center / contain no-repeat;
-  filter:drop-shadow(0 0 .45em var(--icon-glow-color)); }
+  filter:var(--led-filter); }
 .led-action {
   display:inline-flex; align-items:center; padding:0; border:0; background:none;
   color:inherit; font:inherit; letter-spacing:inherit; text-shadow:inherit;

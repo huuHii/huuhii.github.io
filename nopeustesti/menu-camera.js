@@ -48,10 +48,10 @@ const MenuCamera = (() => {
       y: from.y + (to.y - from.y) * fraction
     }));
     world.dataset.moving = from.x === to.x ? 'vertical' : 'horizontal';
-    const animation = world.animate(cameraFrames.map(frame => ({ offset: frame.offset, transform: transform(frame) })),
-      { duration, fill: 'both' });
+    const pan = cameraFrames.map(frame => ({ offset: frame.offset, transform: transform(frame) }));
+    const animation = world.animate(pan, { duration, fill: 'both' });
     transition.animation = animation;
-    const startScene = Platformer.prepareMenuMove({ from, to, duration, cameraFrames });
+    const startScene = Platformer.prepareMenuMove({ from, to, duration, cameraFrames, pan });
     if (createSlides) transition.slides = createSlides(duration, progress);
     const startTime = performance.now();
     animation.startTime = startTime;
@@ -63,6 +63,6 @@ const MenuCamera = (() => {
   motion.addEventListener('change', () => {
     if (motion.matches && transition) finish();
   });
-  return { place, move, get moving() { return Boolean(transition); }, get position() { return position; },
+  return { place, move, transform, get moving() { return Boolean(transition); }, get position() { return position; },
     get reducedMotion() { return motion.matches; } };
 })();

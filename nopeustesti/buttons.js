@@ -55,7 +55,7 @@
     const cap = document.createElement('span');
     cap.className = 'arrow-cap';
     const litFace = sprite(`${base}-button-lit.png`, 'arrow-lit');
-    const updateMask = () => { litFace.style.mask = GRAPHICS_CONFIG.glowEnabled ? 'none' : `url(${unlit}) center bottom / contain no-repeat`; };
+    const updateMask = () => { litFace.style.mask = GRAPHICS_CONFIG.glowFor('buttons') ? 'none' : `url(${unlit}) center bottom / contain no-repeat`; };
     updateMask();
     document.addEventListener('glow-change', updateMask, { signal });
     cap.append(sprite(unlit, 'arrow-unlit'), litFace);
@@ -128,7 +128,7 @@
     return (lit, pressed) => {
       const name = lit ? (pressed ? 'lit-pressed' : 'lit') : (pressed ? 'pressed' : 'default');
       image.classList.toggle('legacy-button-lit', lit);
-      if (!GRAPHICS_CONFIG.glowEnabled) {
+      if (!GRAPHICS_CONFIG.glowFor('buttons')) {
         const face = pressed ? "pressed" : "default";
         image.style.mask = lit ? `url(${base}-${face}.webp) center / contain no-repeat` : "none";
       } else image.style.mask = "none";

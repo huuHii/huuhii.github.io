@@ -8,19 +8,35 @@ For each published gameplay, renderer, or diagnostic update, increment the numer
 
 Share the new build number in the **page URL** as well, for example `/nopeustesti/?v=3&ground=compare`. This refreshes the entry HTML as well as its dependencies. Use `&perf=1` to see the loaded version during play. The page parameter is a cache key; the version displayed by the game comes from the loaded build.
 
-## Build 54 runner effects
+## Build 57 menu motion and glow
 
-The default trail follows runs, jumps and rolls. Dust starts at the lower left of the current sprite during runs and rolls. Each effect stops emitting when its action ends, and existing marks fade over the remaining travel. Reduced motion hides both effects.
+The animal layer and menu share browser transform keyframes and a start time. Each animal uses a sprite-sized canvas. Its frame or local bounce may pause if JavaScript stalls, but the menu pan continues independently. Preview frames are warmed in lobby idle time where supported. The soft part of large sprite glows is baked at lower resolution, while outlines keep their original resolution.
+
+Compare the following on the same phone, theme and orientation. Open the characters screen, go to themes, return home and start a run. Compare the first visit and a repeat visit separately. The overlay labels the active glow group. Compare frame p95 and max alongside draw JS. Frame time includes delays that JavaScript draw timing alone cannot measure.
+
+| Glow group | URL |
+| --- | --- |
+| All | `/nopeustesti/?v=57&perf=1&glow=1` |
+| Off | `/nopeustesti/?v=57&perf=1&glow=0` |
+| Animals, effects and scenery | `/nopeustesti/?v=57&perf=1&glow=1&glowOnly=scene` |
+| Text, icons and meters | `/nopeustesti/?v=57&perf=1&glow=1&glowOnly=hud` |
+| Buttons | `/nopeustesti/?v=57&perf=1&glow=1&glowOnly=buttons` |
+
+The `glowOnly` switch requires `perf=1` and leaves the saved preference alone.
+
+## Build 56 runner effects
+
+At 60 BPM, running and rolling produce five faint dust particles per second. Speed lines gradually appear above 110 BPM during runs, jumps and rolls. At 230 BPM and above, the rates stay at 64 dust particles and 42 lines per second of full motion. Dust sprays from the lower left of the animal during runs and rolls. Each jump kicks up 10–18 particles that spread to both sides beneath the animal. The puff stays centered at takeoff as the ground scrolls past. Particles keep moving after emission stops and disappear when they settle or expire. Reduced motion hides all three effects.
 
 | Mobile comparison | URL |
 | --- | --- |
-| Both effects with glow | `/nopeustesti/?v=54&perf=1&glow=1` |
-| Jump trails and roll dust | `/nopeustesti/?v=54&perf=1&glow=1&trail=jump&dust=roll` |
-| Only dust | `/nopeustesti/?v=54&perf=1&glow=1&trail=off` |
-| Only trails | `/nopeustesti/?v=54&perf=1&glow=1&dust=off` |
-| Glow without runner effects | `/nopeustesti/?v=54&perf=1&glow=1&trail=off&dust=off` |
+| All effects with glow | `/nopeustesti/?v=57&perf=1&glow=1` |
+| Jump trails and roll dust, plus takeoff burst | `/nopeustesti/?v=57&perf=1&glow=1&trail=jump&dust=roll` |
+| Only the takeoff burst | `/nopeustesti/?v=57&perf=1&glow=1&trail=off&dust=off` |
+| Only running and rolling dust | `/nopeustesti/?v=57&perf=1&glow=1&trail=off&jumpDust=off` |
+| Glow without runner effects | `/nopeustesti/?v=57&perf=1&glow=1&trail=off&dust=off&jumpDust=off` |
 
-Use comma-separated actions such as `trail=jump,roll`. Repeat with `glow=0` to isolate the cost of glow. These overrides apply to the current page. For persistent tuning, edit `effects` in [platformer.settings.js](nopeustesti/platformer.settings.js) and reload. Increase `spacing` for fewer marks or `travel` to keep them visible longer. Each effect keeps up to 32 marks. Trail lengths and thickness, dust pixel size and rise all scale with the display and portrait object scale.
+Use comma-separated actions such as `trail=jump,roll`. Repeat with `glow=0` to isolate the cost of glow. These overrides apply to the current page. For persistent tuning, edit `effects` in [platformer.settings.js](nopeustesti/platformer.settings.js) and reload. Use `startBpm` and `maxBpm` to set the tempo range. Each `rate` pair sets the starting and maximum emissions per second. The trail has its own `startBpm`. Adjust `count` and `spread` for the jump burst. Lifetime, horizontal speed and upward lift are sampled between the configured minimum and maximum. Higher gravity brings dust back down sooner. Each effect reuses up to 32 particles.
 
 ## iOS touch hitch and renderer design
 

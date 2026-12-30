@@ -7,6 +7,7 @@ const PlatformerSprites = (() => {
   let groundGlow;
   let particleGlowKey;
   const particleTextures = new Map();
+  const haloBuffer = document.createElement('canvas');
 
   function makeLayers({ image, left, top, width, height }) {
     const fill = document.createElement('canvas');
@@ -25,14 +26,21 @@ const PlatformerSprites = (() => {
       pixels[i + 3] = 0;
     }
     fillCtx.putImageData(fillPixels, 0, 0);
-    fillCtx.globalCompositeOperation = 'source-in';
-    fillCtx.fillStyle = GAME_THEME.screenColor;
-    fillCtx.fillRect(0, 0, width, height);
     highlightCtx.putImageData(highlightPixels, 0, 0);
-    highlightCtx.globalCompositeOperation = 'source-in';
-    highlightCtx.fillStyle = GAME_THEME.ledColor;
-    highlightCtx.fillRect(0, 0, width, height);
-    return { fill, highlights };
+    const layers = { fill, highlights };
+    tintLayers(layers);
+    return layers;
+  }
+
+  // Both theme colors are opaque, so source-in preserves the original
+  // coverage. Changing themes never needs another pixel readback.
+  function tintLayers({ fill, highlights }) {
+    for (const layer of [fill, highlights]) {
+      const brush = layer.getContext('2d');
+      brush.globalCompositeOperation = 'source-in';
+      brush.fillStyle = layer === fill ? GAME_THEME.screenColor : GAME_THEME.ledColor;
+      brush.fillRect(0, 0, layer.width, layer.height);
+    }
   }
 
   function loadFrames(file, count, onReady, grid) {
@@ -65,7 +73,7 @@ const PlatformerSprites = (() => {
     return loadFrames(file, 1, onReady)[0];
   }
 
-  function drawHalo(ctx, paint) {
+  function drawHalo(ctx, paint, blur = glowBlur) {
     if (!glowPadding) return;
     ctx.save();
     const { a, b, c, d, e, f } = ctx.getTransform();
@@ -74,7 +82,7 @@ const PlatformerSprites = (() => {
     ctx.setTransform(a, b, c, d, e - offset, f);
     ctx.shadowColor = GAME_THEME.iconGlow.color;
     ctx.globalAlpha *= GAME_THEME.iconGlow.opacity;
-    ctx.shadowBlur = glowBlur;
+    ctx.shadowBlur = blur;
     ctx.shadowOffsetX = offset;
     paint();
     ctx.restore();
@@ -121,7 +129,7 @@ const PlatformerSprites = (() => {
       particleGlowKey = key;
     }
     if (particleTextures.has(columns)) return particleTextures.get(columns);
-    const pad = glowPadding;
+    const pad = Math.min(glowPadding, Math.ceil(glowBlur));
     const texture = document.createElement('canvas');
     texture.width = columns + pad * 2;
     texture.height = rows + pad * 2;
@@ -150,7 +158,28 @@ const PlatformerSprites = (() => {
     // Sample thin outlines once when the runner must fit below native resolution.
     ctx.imageSmoothingEnabled = sprite.sizeScale != null && h < sprite.height;
     ctx.imageSmoothingQuality = 'high';
-    drawLit(ctx, () => ctx.drawImage(sprite.layers.highlights, padding, padding, w, h));
+    // The soft layer needs far fewer samples than the pixel-art outline.
+    // Reuse one small scratch surface, then bake it behind the sharp pixels.
+    const divisor = Math.min(4, Math.floor(glowBlur / 5));
+    if (padding && divisor >= 2) {
+      const sw = Math.ceil(texture.width / divisor);
+      const sh = Math.ceil(texture.height / divisor);
+      if (haloBuffer.width < sw) haloBuffer.width = sw;
+      if (haloBuffer.height < sh) haloBuffer.height = sh;
+      const halo = haloBuffer.getContext('2d');
+      halo.resetTransform();
+      halo.clearRect(0, 0, sw, sh);
+      halo.scale(1 / divisor, 1 / divisor);
+      drawHalo(halo, () => halo.drawImage(sprite.layers.highlights, padding, padding, w, h), glowBlur / divisor);
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'low';
+      ctx.drawImage(haloBuffer, 0, 0, sw, sh, 0, 0, sw * divisor, sh * divisor);
+      ctx.restore();
+      ctx.drawImage(sprite.layers.highlights, padding, padding, w, h);
+    } else {
+      drawLit(ctx, () => ctx.drawImage(sprite.layers.highlights, padding, padding, w, h));
+    }
     ctx.globalCompositeOperation = 'destination-over';
     ctx.drawImage(sprite.layers.fill, padding, padding, w, h);
     sprite.stamps.push({ texture, w, h, u: padding / w, v: padding / h });
@@ -172,8 +201,7 @@ const PlatformerSprites = (() => {
     for (const { frames, onReady } of frameSets) {
       for (const sprite of frames) {
         if (!sprite.width) continue;
-        try { sprite.layers = makeLayers(sprite); }
-        catch { sprite.layers = null; }
+        if (sprite.layers) tintLayers(sprite.layers);
         sprite.stamps.length = 0;
       }
       onReady();
@@ -182,8 +210,6 @@ const PlatformerSprites = (() => {
 
   function draw(ctx, sprite, x, y, width, height) {
     if (!sprite.width) return;
-    // Unselected animals only need the frames actually shown in the carousel.
-    if (!sprite.stamps.length && sprite.pixelHeight) prepareRunner(sprite);
     const best = closestStamp(sprite, height);
     if (!best) {
       ctx.drawImage(sprite.image, sprite.left, sprite.top, sprite.width, sprite.height, x, y, width, height);
@@ -214,7 +240,7 @@ const PlatformerSprites = (() => {
   }
 
   function prepareMark(w, h) {
-    const pad = glowPadding;
+    const pad = Math.min(glowPadding, Math.ceil(glowBlur));
     const texture = document.createElement('canvas');
     texture.width = w + pad * 2;
     texture.height = h + pad * 2;
@@ -229,7 +255,7 @@ const PlatformerSprites = (() => {
     setDisplayScale(ratio, displayHeight) {
       pixelRatio = ratio;
       glowDisplayScale = displayHeight / LED_REFERENCE_HEIGHT;
-      if (!GRAPHICS_CONFIG.glowEnabled) {
+      if (!GRAPHICS_CONFIG.glowFor('scene')) {
         glowPadding = 0;
         return;
       }

@@ -215,7 +215,8 @@ export function showPerfOverlay() {
         metrics += ` · long tasks ${Math.round(busyMs)} ms/s`;
       }
 
-      overlay.textContent = `${LOBBY_UI.version} · ${Platformer.renderer} · ${Platformer.motionMode} · Display taps ${displayTaps.length} · ${metrics}`;
+      const glow = GRAPHICS_CONFIG.glowEnabled ? glowScope || 'all' : 'off';
+      overlay.textContent = `${LOBBY_UI.version} · ${Platformer.renderer} · glow ${glow} · ${Platformer.motionMode} · Display taps ${displayTaps.length} · ${metrics}`;
       frameGaps.length = 0;
       baselineGaps.length = 0;
       windowStart = now;

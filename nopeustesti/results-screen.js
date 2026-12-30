@@ -108,7 +108,7 @@ const ResultsScreen = (() => {
     function tick(now) {
       const progress = motion.matches ? 1 : Math.max(0, Math.min(1, (now - startedAt) / duration));
       const eased = 1 - (1 - progress) ** easeOutPower;
-      const score = Math.floor(finalScore * eased);
+      const score = progress === 1 ? finalScore : Math.min(finalScore - 1, Math.floor(finalScore * eased));
       if (score !== displayed) {
         displayed = score;
         scoreText.textContent = number.format(score);

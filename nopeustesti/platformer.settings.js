@@ -1,11 +1,15 @@
 const PLATFORMER_SETTINGS = {
   // Use any combination of run, jump, roll. An empty list disables that effect.
-  // Sizes and distances use pixels at the 212px reference display height.
+  // Reference pixels at 212px display height. Lifetime in seconds, speed in
+  // pixels/s, gravity in pixels/s². Rate is particles/s at onset and at the cap.
   effects: {
+    startBpm: 60, maxBpm: 230,
     trail: { actions: ['run', 'jump', 'roll'], lengths: [7, 13, 21], thickness: 1,
-      spacing: 10, travel: 40, opacity: .85 },
-    dust: { actions: ['run', 'roll'], pixelSize: 1.5, rise: 8,
-      spacing: 6, travel: 34, opacity: .9 }
+      startBpm: 110, rate: [0, 42], lifetime: [.11, .16], speed: [145, 245], opacity: .85 },
+    dust: { actions: ['run', 'roll'], pixelSize: 1.5, rate: [5, 64],
+      lifetime: [.14, .28], speed: [115, 245], lift: [25, 95], gravity: 540, opacity: .9 },
+    jumpDust: { count: [10, 18], pixelSize: 2.4, spread: 8,
+      lifetime: [.19, .32], speed: [12, 72], lift: [26, 78], gravity: 440, opacity: .95 }
   },
   startAcceleration: { maxSeconds: 0.3, maxBeatFraction: 0.45 },
   obstacleFadeSeconds: 0.45, // linear fade starting at failure; 0 hides immediately

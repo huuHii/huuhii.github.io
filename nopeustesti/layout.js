@@ -290,20 +290,19 @@ function fitLayout() {
   const hudHeight = Math.min(glassHeight, (display.width - 2 * frame.inset) / GAME_LAYOUT.hudReferenceAspect);
   screen.style.setProperty('--glass-height', glassHeight + 'px');
   screen.style.setProperty('--hud-height', hudHeight + 'px');
-  screen.toggleAttribute('data-glow', GRAPHICS_CONFIG.glowEnabled);
-  if (GRAPHICS_CONFIG.glowEnabled) {
-    screen.style.removeProperty('--led-filter');
+  screen.toggleAttribute('data-glow', GRAPHICS_CONFIG.glowFor('hud'));
+  if (GRAPHICS_CONFIG.glowFor('hud')) {
     screen.style.removeProperty('--led-meter-shadow');
     const textGlow = ledGlowAtHeight(GAME_THEME.textGlow, hudHeight);
     const { radius, blur } = ledGlowAtHeight(GAME_THEME.iconGlow, hudHeight);
     screen.style.setProperty('--led-radius', `${radius}px`);
     screen.style.setProperty('--led-blur', `${blur}px`);
-    screen.style.setProperty('--led-shadow',
-      `0 0 ${textGlow.blur + textGlow.radius}px var(--text-glow-color)`);
-    document.querySelector('#led-icon-glow feMorphology').setAttribute('radius', radius);
-    const blurFilter = document.querySelector('#led-icon-glow feGaussianBlur');
-    blurFilter.setAttribute('in', radius > 0 ? 'expanded' : 'SourceAlpha');
-    blurFilter.setAttribute('stdDeviation', blur / 2);
+    // Bound the kernel in backing pixels on high-density touch screens.
+    const density = window.devicePixelRatio || 1;
+    const shadow = Math.min(textGlow.blur + textGlow.radius, touchDisplay.matches ? 20 / density : Infinity);
+    const sigma = Math.min(blur / 2 + radius, touchDisplay.matches ? 6 / density : Infinity);
+    screen.style.setProperty('--led-shadow', `0 0 ${shadow}px var(--text-glow-color)`);
+    screen.style.setProperty('--led-filter', `drop-shadow(0 0 ${sigma}px var(--led-glow))`);
   } else {
     screen.style.setProperty('--led-shadow', 'none');
     screen.style.setProperty('--led-filter', 'none');
