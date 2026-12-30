@@ -8,6 +8,20 @@ For each published gameplay, renderer, or diagnostic update, increment the numer
 
 Share the new build number in the **page URL** as well, for example `/nopeustesti/?v=3&ground=compare`. This refreshes the entry HTML as well as its dependencies. Use `&perf=1` to see the loaded version during play. The page parameter is a cache key; the version displayed by the game comes from the loaded build.
 
+## Build 54 runner effects
+
+The default trail follows runs, jumps and rolls. Dust starts at the lower left of the current sprite during runs and rolls. Each effect stops emitting when its action ends, and existing marks fade over the remaining travel. Reduced motion hides both effects.
+
+| Mobile comparison | URL |
+| --- | --- |
+| Both effects with glow | `/nopeustesti/?v=54&perf=1&glow=1` |
+| Jump trails and roll dust | `/nopeustesti/?v=54&perf=1&glow=1&trail=jump&dust=roll` |
+| Only dust | `/nopeustesti/?v=54&perf=1&glow=1&trail=off` |
+| Only trails | `/nopeustesti/?v=54&perf=1&glow=1&dust=off` |
+| Glow without runner effects | `/nopeustesti/?v=54&perf=1&glow=1&trail=off&dust=off` |
+
+Use comma-separated actions such as `trail=jump,roll`. Repeat with `glow=0` to isolate the cost of glow. These overrides apply to the current page. For persistent tuning, edit `effects` in [platformer.settings.js](nopeustesti/platformer.settings.js) and reload. Increase `spacing` for fewer marks or `travel` to keep them visible longer. Each effect keeps up to 32 marks. Trail lengths and thickness, dust pixel size and rise all scale with the display and portrait object scale.
+
 ## iOS touch hitch and renderer design
 
 On an iPhone 13 mini and an iPad, tapping during a Classic run visibly interrupted the ground scroll. Tapping the game display between cues could produce the same skip as hitting a lit button. The user observed the symptom in Chrome and Safari. On the iPhone, a separate side-by-side demo reproduced the distinction that matters for this renderer: a canvas strip redrawn by `requestAnimationFrame` jumped on touch while a strip moving at the same speed via a CSS transform stayed smooth. This matches an open WebKit report. The specific cause inside the browser is still unconfirmed. [WebKit bug 273336 and reproduction](https://bugs.webkit.org/show_bug.cgi?id=273336#c3)

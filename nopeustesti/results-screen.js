@@ -10,6 +10,7 @@ const RESULTS_SCREEN = {
   continue: { entryDelaySeconds: 0.15, entrySeconds: 0.3 },
   countUp: {
     pointsPerSecond: 60,
+    maxTicksPerSecond: 24,
     minSeconds: 1,
     maxSeconds: 5,
     easeOutPower: 3 // 1 is linear. Higher values slow down more near the final score.
@@ -83,7 +84,13 @@ const ResultsScreen = (() => {
     frame = null;
   }
 
-  function countUp(finalScore) {
+  function landScore(newHighscore) {
+    GameAudio.effect('scoreLand');
+    if (newHighscore) GameAudio.effect('unlockHighscore');
+    milestoneText.hidden = false;
+  }
+
+  function countUp(finalScore, newHighscore) {
     const { pointsPerSecond, minSeconds, maxSeconds, easeOutPower } = RESULTS_SCREEN.countUp;
     const duration = Math.min(maxSeconds, Math.max(minSeconds, finalScore / pointsPerSecond)) * 1000;
     scoreText.setAttribute('aria-label', `Score ${number.format(finalScore)}`);
@@ -91,16 +98,27 @@ const ResultsScreen = (() => {
     scoreText.textContent = number.format(instant ? finalScore : 0);
     scoreText.hidden = false;
     if (instant) {
-      milestoneText.hidden = false;
+      landScore(newHighscore);
       return;
     }
     const startedAt = performance.now();
+    const tickInterval = 1000 / RESULTS_SCREEN.countUp.maxTicksPerSecond;
+    let lastTick = -Infinity;
+    let displayed = 0;
     function tick(now) {
       const progress = motion.matches ? 1 : Math.max(0, Math.min(1, (now - startedAt) / duration));
       const eased = 1 - (1 - progress) ** easeOutPower;
-      scoreText.textContent = number.format(Math.floor(finalScore * eased));
+      const score = Math.floor(finalScore * eased);
+      if (score !== displayed) {
+        displayed = score;
+        scoreText.textContent = number.format(score);
+        if (progress < 1 && now - lastTick >= tickInterval) {
+          GameAudio.effect('scoreTick');
+          lastTick = now;
+        }
+      }
       frame = progress < 1 ? requestAnimationFrame(tick) : null;
-      if (progress === 1) milestoneText.hidden = false;
+      if (progress === 1) landScore(newHighscore);
     }
     frame = requestAnimationFrame(tick);
   }
@@ -108,7 +126,7 @@ const ResultsScreen = (() => {
   continueButton.addEventListener('click', () => onContinue?.());
 
   return {
-    show({ mode, pace, score, speed, timeMs, decimal }, confirm) {
+    show({ mode, pace, score, speed, timeMs, decimal, newHighscore }, confirm) {
       cancelAnimations();
       onContinue = confirm;
       isPi = decimal !== undefined;
@@ -161,9 +179,10 @@ const ResultsScreen = (() => {
       if (isPi) {
         scoreText.textContent = number.format(score);
         scoreText.setAttribute('aria-label', 'Score ' + score);
-        scoreText.hidden = milestoneText.hidden = false;
+        scoreText.hidden = false;
+        landScore(newHighscore);
       } else if (motion.matches || title.entrySeconds <= 0) {
-        countUp(score);
+        countUp(score, newHighscore);
       } else {
         const entry = titleText.animate(
           [{ transform: 'translateX(100%)' }, { transform: 'translateX(0)' }],
@@ -173,7 +192,7 @@ const ResultsScreen = (() => {
         entry.onfinish = () => {
           if (titleEntry !== entry) return;
           titleEntry = undefined;
-          countUp(score);
+          countUp(score, newHighscore);
         };
       }
     },

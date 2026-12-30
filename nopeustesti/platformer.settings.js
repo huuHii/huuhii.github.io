@@ -1,4 +1,12 @@
 const PLATFORMER_SETTINGS = {
+  // Use any combination of run, jump, roll. An empty list disables that effect.
+  // Sizes and distances use pixels at the 212px reference display height.
+  effects: {
+    trail: { actions: ['run', 'jump', 'roll'], lengths: [7, 13, 21], thickness: 1,
+      spacing: 10, travel: 40, opacity: .85 },
+    dust: { actions: ['run', 'roll'], pixelSize: 1.5, rise: 8,
+      spacing: 6, travel: 34, opacity: .9 }
+  },
   startAcceleration: { maxSeconds: 0.3, maxBeatFraction: 0.45 },
   obstacleFadeSeconds: 0.45, // linear fade starting at failure; 0 hides immediately
   fallCamera: {

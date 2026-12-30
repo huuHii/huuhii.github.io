@@ -201,10 +201,12 @@ const GameRecords = (() => {
     },
     saveLife({ mode, lives, pace, score, taps, timeMs, final }) {
       const profile = activeProfile();
+      let newHighscore = false;
       if (final || mode === 'PI CODE') {
         const personalBest = entries.findIndex(entry =>
           entry.profileId === profile.id && entry.mode === mode && entry.lives === lives && entry.pace === pace);
         if (personalBest < 0 || score > entries[personalBest].score) {
+          newHighscore = score > 0;
           const entry = { mode, lives, pace, score, profile: profile.name, profileId: profile.id, date: new Date().toISOString() };
           if (personalBest < 0) entries.push(entry);
           else entries[personalBest] = entry;
@@ -219,6 +221,7 @@ const GameRecords = (() => {
         totals.totalTimeMs += count(timeMs);
       }
       persist();
+      return newHighscore;
     }
   };
 })();

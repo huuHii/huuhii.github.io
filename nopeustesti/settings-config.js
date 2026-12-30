@@ -43,6 +43,10 @@ const SETTINGS_MENU = {
     { label: 'BEEP VOLUME', channel: 'beepVolume', preview: true },
     { label: 'CLICK VOLUME', channel: 'clackVolume' },
     { label: 'SFX VOLUME', channel: 'sfxVolume', previewEffect: 'coin' },
+    {
+      label: 'MOVEMENT SOUNDS', id: 'movementSounds', type: 'toggle', defaultOn: true,
+      description: 'Plays sound effects when you jump or roll.'
+    },
     { label: 'DIM LIGHTS', id: 'dimLights', type: 'level', max: DIM_LIGHTS.brightnessPercentByLevel.length - 1 },
     {
       label: 'BPM INDICATOR',

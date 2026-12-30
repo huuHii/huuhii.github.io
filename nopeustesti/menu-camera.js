@@ -15,10 +15,11 @@ const MenuCamera = (() => {
   }
 
   function finish() {
-    const { to, animation, arrived } = transition;
+    const { to, animation, arrived, slides } = transition;
     position = to;
     world.style.transform = transform(to);
     world.removeAttribute('data-moving');
+    for (const slide of slides) slide.cancel();
     transition = undefined;
     if (animation) {
       animation.onfinish = null;
@@ -29,29 +30,32 @@ const MenuCamera = (() => {
     Platformer.drawMenuArrival();
   }
 
-  function move(view, arrived) {
+  function move(view, arrived, createSlides) {
     if (transition) return;
     const from = position;
     const to = positions[view];
     const duration = from.y === to.y ? MENU_TRANSITIONS.horizontalMs : MENU_TRANSITIONS.verticalMs;
-    transition = { to, arrived };
+    transition = { to, arrived, slides: [] };
     if (motion.matches || duration <= 0) {
       finish();
       return;
     }
 
-    const cameraFrames = samples.map(offset => ({
+    const progress = samples.map(offset => ({ offset, fraction: ease(offset) }));
+    const cameraFrames = progress.map(({ offset, fraction }) => ({
       offset,
-      x: from.x + (to.x - from.x) * ease(offset),
-      y: from.y + (to.y - from.y) * ease(offset)
+      x: from.x + (to.x - from.x) * fraction,
+      y: from.y + (to.y - from.y) * fraction
     }));
-    world.setAttribute('data-moving', '');
+    world.dataset.moving = from.x === to.x ? 'vertical' : 'horizontal';
     const animation = world.animate(cameraFrames.map(frame => ({ offset: frame.offset, transform: transform(frame) })),
       { duration, fill: 'both' });
     transition.animation = animation;
     const startScene = Platformer.prepareMenuMove({ from, to, duration, cameraFrames });
+    if (createSlides) transition.slides = createSlides(duration, progress);
     const startTime = performance.now();
     animation.startTime = startTime;
+    for (const slide of transition.slides) slide.startTime = startTime;
     startScene(startTime);
     animation.onfinish = finish;
   }

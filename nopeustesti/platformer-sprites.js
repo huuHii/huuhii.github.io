@@ -1,10 +1,8 @@
 const PlatformerSprites = (() => {
   let pixelRatio = 1;
   const frameSets = [];
-  let sampleOpacity = ledSampleOpacity(GAME_THEME.iconGlow);
   let glowBlur = 0; // Backing-store pixels, including the display scale and pixel ratio.
   let glowDisplayScale = 1;
-  let glowOffsets = [];
   let glowPadding = 0;
   let groundGlow;
   let particleGlowKey;
@@ -75,13 +73,10 @@ const PlatformerSprites = (() => {
     // Keep the source off canvas while drawing only its shadow at the original position.
     ctx.setTransform(a, b, c, d, e - offset, f);
     ctx.shadowColor = GAME_THEME.iconGlow.color;
-    ctx.globalAlpha *= sampleOpacity;
+    ctx.globalAlpha *= GAME_THEME.iconGlow.opacity;
     ctx.shadowBlur = glowBlur;
-    for (const [x, y] of glowOffsets) {
-      ctx.shadowOffsetX = offset + x;
-      ctx.shadowOffsetY = y;
-      paint();
-    }
+    ctx.shadowOffsetX = offset;
+    paint();
     ctx.restore();
   }
 
@@ -171,7 +166,6 @@ const PlatformerSprites = (() => {
   }
 
   function refreshTheme() {
-    sampleOpacity = ledSampleOpacity(GAME_THEME.iconGlow);
     groundGlow = undefined;
     particleGlowKey = undefined;
     particleTextures.clear();
@@ -188,6 +182,8 @@ const PlatformerSprites = (() => {
 
   function draw(ctx, sprite, x, y, width, height) {
     if (!sprite.width) return;
+    // Unselected animals only need the frames actually shown in the carousel.
+    if (!sprite.stamps.length && sprite.pixelHeight) prepareRunner(sprite);
     const best = closestStamp(sprite, height);
     if (!best) {
       ctx.drawImage(sprite.image, sprite.left, sprite.top, sprite.width, sprite.height, x, y, width, height);
@@ -213,7 +209,22 @@ const PlatformerSprites = (() => {
     return { texture, padding: pad / pixelRatio, width: w / pixelRatio, height: h / pixelRatio };
   }
 
-  return { load, loadFrames, draw, closestStamp, prepareBeatLine, prepare, prepareGroundGlow, drawGroundGlow, prepareParticle, refreshTheme,
+  function prepareRunner(sprite) {
+    if (sprite.pixelHeight) prepare(sprite, sprite.pixelWidth / pixelRatio, sprite.pixelHeight / pixelRatio);
+  }
+
+  function prepareMark(w, h) {
+    const pad = glowPadding;
+    const texture = document.createElement('canvas');
+    texture.width = w + pad * 2;
+    texture.height = h + pad * 2;
+    const ctx = texture.getContext('2d');
+    ctx.fillStyle = GAME_THEME.ledColor;
+    drawLit(ctx, () => ctx.fillRect(pad, pad, w, h));
+    return { texture, pad, w, h };
+  }
+
+  return { load, loadFrames, draw, closestStamp, prepareRunner, prepareMark, prepareBeatLine, prepare, prepareGroundGlow, drawGroundGlow, prepareParticle, refreshTheme,
     get glowMargin() { return glowPadding / pixelRatio; },
     setDisplayScale(ratio, displayHeight) {
       pixelRatio = ratio;
@@ -223,8 +234,9 @@ const PlatformerSprites = (() => {
         return;
       }
       const { radius, blur } = ledGlowAtHeight(GAME_THEME.iconGlow, displayHeight * ratio);
-      glowBlur = blur;
-      glowOffsets = ledHaloOffsets(radius);
-      glowPadding = GAME_THEME.iconGlow.opacity > 0 ? Math.ceil(blur * 2 + radius) : 0;
+      // Match the variance of four offset shadows with one centered pass.
+      // Canvas blur is twice sigma. Keep three sigma around each moving stamp.
+      glowBlur = Math.hypot(blur, Math.SQRT2 * radius);
+      glowPadding = GAME_THEME.iconGlow.opacity > 0 ? Math.ceil(glowBlur * 1.5) : 0;
     } };
 })();

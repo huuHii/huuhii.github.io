@@ -193,8 +193,9 @@
     const timeMs = failedAt - runStartedAt;
     if (lifeMode) lives--;
     const final = lives === 0;
+    let newHighscore = false;
     if (!practice) {
-      GameRecords.saveLife({ mode, pace: pace?.id, lives: pi ? initialLives - lives : initialLives,
+      newHighscore = GameRecords.saveLife({ mode, pace: pace?.id, lives: pi ? initialLives - lives : initialLives,
         score, taps, timeMs, final });
     }
     if (lifeMode) renderLives();
@@ -236,7 +237,7 @@
         delete document.documentElement.dataset.piScreen;
         const result = pi ? { score, decimal: '#' + (score + 1) + ' = ' + expected, timeMs }
           : { mode, pace: pace?.title, score, speed: Math.round(peakBpm), timeMs };
-        GameMenu.showRunResults(result, continueToLobby);
+        GameMenu.showRunResults({ ...result, newHighscore }, continueToLobby);
       }, revealMs);
       recoveryTimer = setTimeout(recoverRunner, Math.max(tripMs, revealMs));
     }
@@ -254,10 +255,10 @@
       beat(true);
     }, Math.max(0, resumeAt - performance.now()));
   }
-  function continueToLobby() {
+  function continueToLobby(fromButton = false) {
     if (phase !== 'result') return;
     phase = 'idle';
-    GameMenu.returnFromResults();
+    GameMenu.returnFromResults(fromButton === true);
     GameLights.standby();
   }
   function planColors(count) {
@@ -383,7 +384,7 @@
   });
   document.addEventListener('game-button-press', event => {
     if (phase === 'result' && event.detail.color === (pi ? '6' : 'green')) {
-      continueToLobby();
+      continueToLobby(true);
       return;
     }
     if (phase !== 'playing') return;

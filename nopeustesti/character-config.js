@@ -13,8 +13,8 @@ function characterSheet(file, columns, rates = {}) {
 }
 const BALL_ROLL = characterSheet('ball-roll/Ball Roll-Animation-44x43-3.png', 2);
 
-function placeholder(id, name, file, sizeScale, ballSizeScale, price = 0) {
-  return { id, name, description: '', price, sprite: 'assets/characters/' + id + '/' + file,
+function placeholder(id, name, description, file, sizeScale, ballSizeScale, price = 0) {
+  return { id, name, description, price, sprite: 'assets/characters/' + id + '/' + file,
     sizeScale, ballSizeScale, animations: { roll: BALL_ROLL } };
 }
 
@@ -22,7 +22,7 @@ function placeholder(id, name, file, sizeScale, ballSizeScale, price = 0) {
 // Other sheets keep the idle sheet's pixel scale. Omit animations for code motion.
 const CHARACTER_CONFIG = [
   {
-    id: 'snail', name: 'Snail', description: 'Snails can sleep for years. This one prefers a victory lap.',
+    id: 'snail', name: 'Snail', description: 'A garden snail raced at 2.3 mm/s.',
     price: 0, sizeScale: .7, ballSizeScale: .6,
     animations: {
       idle: characterSheet('snail/Snail-Idle-55x43-15.png', 4),
@@ -32,7 +32,7 @@ const CHARACTER_CONFIG = [
     }
   },
   {
-    id: 'gorilla', name: 'Gorilla', description: 'Gorillas hum while eating. Expect a very confident soundtrack.',
+    id: 'gorilla', name: 'Gorilla', description: 'Gorillas can sprint at about 40 km/h.',
     price: 100, sizeScale: 1.4, ballSizeScale: .8,
     animations: {
       idle: characterSheet('gorilla/Gorilla-Idle-106x110-6.png', 2),
@@ -41,13 +41,13 @@ const CHARACTER_CONFIG = [
       roll: BALL_ROLL
     }
   },
-  placeholder('cow', 'Cow', 'cow-placeholder.png', 1.2, 0.7),
-  placeholder('duck', 'Duck', 'duck-placeholder.png', 1, 0.6),
-  placeholder('kangaroo', 'Kangaroo', 'kangaroo.png', 1.5, 0.8),
-  placeholder('ostrich', 'Ostrich', 'ostrich.png', 1.6, 0.85),
-  placeholder('penguin', 'Penguin', 'penguin.png', 1.2, 0.65),
-  placeholder('pig', 'Pig', 'pig-placeholder.png', .86, 0.6),
-  placeholder('rabbit', 'Rabbit', 'rabbit.png', 1, 0.6),
-  placeholder('shark', 'Shark', 'shark.png', 1.2, 0.6),
-  placeholder('turtle', 'Turtle', 'turtle-placeholder.png', .8, 0.5)
+  placeholder('cow', 'Cow', 'Cows can run up to 40 km/h.', 'cow-placeholder.png', 1.2, 0.7),
+  placeholder('duck', 'Duck', 'Mallards fly at about 80 km/h.', 'duck-placeholder.png', 1, 0.6),
+  placeholder('kangaroo', 'Kangaroo', 'Red kangaroos can hop at 64 km/h.', 'kangaroo.png', 1.5, 0.8),
+  placeholder('ostrich', 'Ostrich', 'Ostriches can sprint at 70 km/h.', 'ostrich.png', 1.6, 0.85),
+  placeholder('penguin', 'Penguin', 'Gentoo penguins can swim at 36 km/h.', 'penguin.png', 1.2, 0.65),
+  placeholder('pig', 'Pig', 'Pigs can run up to 18 km/h.', 'pig-placeholder.png', .86, 0.6),
+  placeholder('rabbit', 'Rabbit', 'Cottontails can run at 29 km/h.', 'rabbit.png', 1, 0.6),
+  placeholder('shark', 'Shark', 'Shortfin makos can swim at 70 km/h.', 'shark.png', 1.2, 0.6),
+  placeholder('turtle', 'Turtle', 'A leatherback turtle has been clocked at 35 km/h.', 'turtle-placeholder.png', .8, 0.5)
 ];

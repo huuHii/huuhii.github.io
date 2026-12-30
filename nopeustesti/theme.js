@@ -134,12 +134,6 @@ function ledGlowAtHeight(glow, displayHeight) {
   const scale = displayHeight / LED_REFERENCE_HEIGHT;
   return { radius: glow.radius * scale, blur: glow.blur * scale };
 }
-function ledHaloOffsets(spread) {
-  return spread > 0 ? [[spread, 0], [-spread, 0], [0, spread], [0, -spread]] : [[0, 0]];
-}
-function ledSampleOpacity(glow) {
-  return 1 - (1 - glow.opacity) ** (1 / ledHaloOffsets(glow.radius).length);
-}
 themeRoot.style.setProperty('--text-glow-color',
   `color-mix(in srgb, ${GAME_THEME.textGlow.color} ${GAME_THEME.textGlow.opacity * 100}%, transparent)`);
 

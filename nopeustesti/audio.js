@@ -5,7 +5,12 @@ const GAME_AUDIO = {
   sfxVolume: 3,
   maxVolume: 5,
   sounds: { press: 'button-press.mp3', release: 'button-release.mp3', gameOver: 'gameover.mp3' },
-  effects: { coin: 'sfx/coin-pickup.wav', jump: 'sfx/jump.wav' },
+  effects: {
+    transition: 'sfx/menu-transition.wav',
+    coin: 'sfx/retrocoin2.wav', whoosh: 'sfx/whoosh-quick-trimmed.wav', roll: 'sfx/jump.wav',
+    tick: 'sfx/tick.wav?v=2', scoreTick: 'sfx/score-tick.wav?v=3', scoreLand: 'sfx/score-land.mp3',
+    unlockHighscore: 'sfx/unlock-highscore-sound.mp3', purchase: 'sfx/purchase.wav'
+  },
   tones: { red: 'd#3_1.mp3', yellow: 'g#3_1.mp3', blue: 'd#4_1.mp3', green: 'g#4_1.mp3' }
 };
 (() => {
@@ -51,7 +56,7 @@ const GAME_AUDIO = {
   }
   function download(file) {
     if (!bytes.has(file)) {
-      bytes.set(file, fetch(`assets/${file.split('/').map(encodeURIComponent).join('/')}`).then(r => {
+      bytes.set(file, fetch(`assets/${file.replaceAll('#', '%23')}`).then(r => {
         if (!r.ok) throw new Error(`Sound not found: ${file}`);
         return r.arrayBuffer();
       }).catch(error => {
@@ -149,7 +154,7 @@ const GAME_AUDIO = {
   });
   addEventListener('pagehide', background);
   addEventListener('pageshow', () => { if (context) unlock(); });
-  async function play(file, channel) {
+  async function play(file, channel, gainScale = 1) {
     // Don't queue sounds to unexpectedly play when the app is reopened.
     if (disabledForComparison || document.hidden || needsFreshContext) return;
     const isTone = channel === 'beepVolume';
@@ -159,7 +164,8 @@ const GAME_AUDIO = {
       activeTone = null;
     }
     try {
-      const volume = GAME_AUDIO[channel] / GAME_AUDIO.maxVolume;
+      const trim = file === GAME_AUDIO.effects.roll ? 0.6 : file === GAME_AUDIO.effects.tick ? 0.7 : 1;
+      const volume = GAME_AUDIO[channel] / GAME_AUDIO.maxVolume * trim * gainScale;
       if (!volume) return;
       const resume = context?.state === 'running' ? null : unlock();
       const audioContext = context;
@@ -178,7 +184,8 @@ const GAME_AUDIO = {
       const gain = sharedGain ? prepareClackGain(audioContext) : audioContext.createGain();
       source.buffer = buffer;
       if (!sharedGain) {
-        gain.gain.value = volume;
+        // Full cue volume is 95% of the former first step.
+        gain.gain.value = isTone ? volume * .19 : volume;
         gain.connect(audioContext.destination);
       }
       source.connect(gain);
@@ -225,7 +232,8 @@ const GAME_AUDIO = {
     },
     press: () => play(GAME_AUDIO.sounds.press, 'clackVolume'),
     release: () => play(GAME_AUDIO.sounds.release, 'clackVolume'),
-    effect: name => play(GAME_AUDIO.effects[name], 'sfxVolume'),
+    menuEffect: name => play(GAME_AUDIO.effects[name], 'sfxVolume', 10 ** (1.5 / 20)),
+    effect: name => play(GAME_AUDIO.effects[name], 'sfxVolume', name === 'coin' ? 0.7 : name === 'whoosh' ? 1.15 : 1),
     tone: color => play(GAME_AUDIO.tones[color], 'beepVolume'),
     gameOver: () => play(GAME_AUDIO.sounds.gameOver, 'beepVolume'),
     stopTone() {

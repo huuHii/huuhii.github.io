@@ -9,6 +9,6 @@ const CUSTOMIZE_CONFIG = {
   themes: {
     padding: '7.5cqh 8.75cqh 6cqh',
     nameSize: '15cqh', priceSize: '6.225cqh',
-    detailsTop: '33%', detailsGap: '3cqh'
+    detailsTop: '26%', detailsGap: '3cqh'
   }
 };

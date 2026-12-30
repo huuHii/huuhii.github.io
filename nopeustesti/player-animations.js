@@ -14,7 +14,15 @@ const PLAYER_ANIMATION_SETTINGS = {
     red: { lane: 'left', xOffset: 0.02, enterBeats: 0.17, holdBeats: 0.08, returnBeats: 0.18 },
     green: { lane: 'right', xOffset: -0.02, enterBeats: 0.17, holdBeats: 0.08, returnBeats: 0.18 },
     blue: { lift: 0.19, enterBeats: 0.22, holdBeats: 0.06, returnBeats: 0.22 },
-    yellow: { heightScale: 0.38, turnsPerBeat: 1.5, enterBeats: 0.16, holdBeats: 0.08, returnBeats: 0.18 }
+    yellow: {
+      heightScale: 0.38, turnsPerBeat: 1.5, enterBeats: 0.16, holdBeats: 0.08, returnBeats: 0.18,
+      // Visual arcs in beats and fractions of display height, independent of obstacle entry.
+      apexFraction: 0.45,
+      leapHeight: { min: 0.055, max: 0.075 },
+      leapBeats: { min: 0.24, max: 0.28 },
+      bounceHeight: { min: 0.018, max: 0.030 },
+      bounceBeats: { min: 0.13, max: 0.17 }
+    }
   }
 };
 
@@ -36,8 +44,20 @@ const PlayerAnimations = (() => {
     return pose;
   }
 
+  function sampleRange({ min, max }) {
+    return min + Math.random() * (max - min);
+  }
+
   function start(color, from, position, distance) {
-    const config = settings.actions[color];
+    const base = settings.actions[color];
+    // Sample once so every frame of this roll follows the same arcs.
+    const config = base.turnsPerBeat ? {
+      ...base,
+      leapHeight: sampleRange(base.leapHeight),
+      leapBeats: sampleRange(base.leapBeats),
+      bounceHeight: sampleRange(base.bounceHeight),
+      bounceBeats: sampleRange(base.bounceBeats)
+    } : base;
     return {
       from: { ...from, roll: from.roll - nearestTurn(from.roll) },
       position, distance, config,
@@ -67,6 +87,31 @@ const PlayerAnimations = (() => {
       action.returning = { at: position, pose: target };
     }
     return target;
+  }
+
+  // Keep the ball visible throughout both arcs, including the return to running.
+  function rollFrame(action, position, pose) {
+    const { leapHeight, leapBeats, apexFraction, bounceHeight, bounceBeats, returnBeats } = action.config;
+    let elapsed = position - action.position;
+    // A shortened entry can leave less time. Fit the remaining motion into the return.
+    if (action.returning) {
+      const start = action.returning.at - action.position;
+      const extra = Math.max(0, leapBeats + bounceBeats - start - returnBeats);
+      elapsed += extra * clamp(phase(elapsed - start, returnBeats));
+    }
+    const entry = clamp(phase(elapsed, leapBeats));
+    let lift;
+    if (entry < apexFraction) {
+      const t = phase(entry, apexFraction);
+      lift = leapHeight * t * (2 - t);
+    } else if (entry < 1) {
+      const drop = phase(entry - apexFraction, 1 - apexFraction);
+      lift = leapHeight * (1 - drop * drop);
+    } else {
+      const bounce = clamp(phase(elapsed - leapBeats, bounceBeats));
+      lift = bounceHeight * 4 * bounce * (1 - bounce);
+    }
+    return { clip: 'roll', pose: { ...pose, lift: pose.lift + lift } };
   }
 
   function runOffset(distance) {
@@ -103,5 +148,5 @@ const PlayerAnimations = (() => {
       visible: blink <= 0 || Math.floor(seconds / blink) % 2 === 0 };
   }
 
-  return { rest, start, playerPose, runOffset, fallPose, recoveryPose };
+  return { rest, start, playerPose, rollFrame, runOffset, fallPose, recoveryPose };
 })();
