@@ -85,6 +85,7 @@ const ResultsScreen = (() => {
   }
 
   function landScore(newHighscore) {
+    GameAudio.effect('scoreTick');
     GameAudio.effect('scoreLand');
     if (newHighscore) GameAudio.effect('unlockHighscore');
     milestoneText.hidden = false;

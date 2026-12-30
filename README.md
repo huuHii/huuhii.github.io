@@ -10,7 +10,13 @@ Share the new build number in the **page URL** as well, for example `/nopeustest
 
 ## Build 57 menu motion and glow
 
+**Mobile glow baseline — Build 57 (renderer commit `0bb22c2`).** The user reported that gameplay with glow enabled felt quite smooth on mobile after this update. Previously, enabling glow caused noticeable frame spikes and animals lagged behind menu transitions. The earlier figure of about 58 FPS was measured with glow **off**. No glow-on FPS was reported for Build 57.
+
 The animal layer and menu share browser transform keyframes and a start time. Each animal uses a sprite-sized canvas. Its frame or local bounce may pause if JavaScript stalls, but the menu pan continues independently. Preview frames are warmed in lobby idle time where supported. The soft part of large sprite glows is baked at lower resolution, while outlines keep their original resolution.
+
+The HUD uses a single CSS drop shadow for icons. On touch screens, [layout.js](nopeustesti/layout.js) caps text blur at 20 backing pixels and icon shadow sigma at 6. [platformer-sprites.js](nopeustesti/platformer-sprites.js) caches halos and reuses the sprite masks when recoloring them.
+
+If glow regresses, compare the affected revision with `0bb22c2` on the same device and browser. Serve each revision separately and verify the build in the overlay. Changing `?v=57` alone only changes the cache key. Record the device, browser, theme, orientation and which glow group reproduces the spikes.
 
 Compare the following on the same phone, theme and orientation. Open the characters screen, go to themes, return home and start a run. Compare the first visit and a repeat visit separately. The overlay labels the active glow group. Compare frame p95 and max alongside draw JS. Frame time includes delays that JavaScript draw timing alone cannot measure.
 

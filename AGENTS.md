@@ -8,6 +8,10 @@ Builds 4–5 addressed visible touch skips on iPhone and iPad. Builds 50–51 re
 
 When changing gameplay timing, camera motion or scenery rendering, check the default page with `?perf=1` and no ground override. Confirm Object layers is active from the first cue and that the scene container receives no per-frame camera style writes. Check scrolling and runner alignment through an empty display tap, a delayed correct press, rotation and a fall. Verify visually on iPhone and iPad when available. Desktop FPS alone cannot rule out the documented WebKit touch hitch. See README.md for the original measurements and build 52 comparison procedure.
 
+## Mobile glow baseline
+
+The user reported smooth mobile glow with Build 57 (renderer commit `0bb22c2`). Preserve the shared browser animation timeline for menu panels and animals, sprite-sized animal canvases, cached low-resolution halos with sharp outlines, and bounded HUD shadows. For regressions, follow the [Build 57 comparison procedure](README.md#build-57-menu-motion-and-glow) on mobile. Compare all glow with glow off, then isolate scene, HUD and button glow.
+
 ## Theme coloring and dimming
 
 Keep theme coloring and ambient dimming off viewport-sized compositing filters. Draw the background dither and display with their configured palette colors. Bake frame tints and dimming into the small reusable pixel stamps before tiling them across the shell and screen frames. For button faces, select the theme hue in the existing hue and saturation pipeline, with one hue rotation at most.

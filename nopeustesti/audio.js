@@ -233,7 +233,7 @@ const GAME_AUDIO = {
     press: () => play(GAME_AUDIO.sounds.press, 'clackVolume'),
     release: () => play(GAME_AUDIO.sounds.release, 'clackVolume'),
     menuEffect: name => play(GAME_AUDIO.effects[name], 'sfxVolume', 10 ** (1.5 / 20)),
-    effect: name => play(GAME_AUDIO.effects[name], 'sfxVolume', name === 'coin' ? 0.7 : name === 'whoosh' ? 1.15 : name === 'scoreLand' ? 0.794 : 1),
+    effect: name => play(GAME_AUDIO.effects[name], 'sfxVolume', name === 'coin' ? 0.7 : name === 'whoosh' ? 1.15 : name === 'scoreLand' ? 0.562 : 1),
     tone: color => play(GAME_AUDIO.tones[color], 'beepVolume'),
     gameOver: () => play(GAME_AUDIO.sounds.gameOver, 'beepVolume'),
     stopTone() {
