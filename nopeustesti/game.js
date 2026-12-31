@@ -422,8 +422,8 @@
     const { holdSeconds } = GAME_COUNTDOWN;
     function showReady() {
       const cameo = animalRun.encounters.find(r => r.milestone === animalRun.rare);
-      // Use 80% of the two holds, leaving time to clear the screen before GO.
-      if (cameo) Platformer.showAnimalPass(cameo.id, 2 * holdSeconds * 1000 * .8);
+      // Use 95% of the two holds, leaving time to clear the screen before GO.
+      if (cameo) Platformer.showAnimalPass(cameo.id, 2 * holdSeconds * 1000 * .95);
       if (cueAudio) GameAudio.countdown();
       ScreenText.show('READY', 'scroll-stop', { onComplete() {
         GameLights.ready(holdSeconds, () => {

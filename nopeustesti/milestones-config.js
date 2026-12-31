@@ -15,19 +15,18 @@ const SPEED_MILESTONES = [
 
 ];
 
-const RARE_RUN_CHANCE = .10;
-const RARE_MIN_COMPLETED_RUNS = 3;
+const RARE_RUN_CHANCE = .20;
 
-function planAnimalRun(options, { personalBest: best, runs }, discovered, random = Math.random) {
+function planAnimalRun(options, { personalBest: best }, discovered, random = Math.random) {
   const rares = discovered('turtle') ? options.filter(r => r.milestone.rarity === 'rare') : [];
   const reached = rares.filter(r => r.milestone.taps <= best);
   const pool = reached.filter(r => !discovered(r.id));
-  // A completed tier opens just the next rare, never a shortcut on a new profile.
-  if (reached.length && !pool.length) {
+  // Turtle opens Pig immediately. Clear all rares within the PB before previewing the next.
+  if (!pool.length) {
     const next = rares.find(r => r.milestone.taps > best);
     if (next && !discovered(next.id)) pool.push(next);
   }
-  const rare = runs >= RARE_MIN_COMPLETED_RUNS && pool.length && random() < RARE_RUN_CHANCE
+  const rare = pool.length && random() < RARE_RUN_CHANCE
     ? pool[Math.floor(random() * pool.length)] : undefined;
   const encounters = options.filter(r => r === rare ||
     (r.milestone.rarity === 'common' && r.milestone.taps > 0));

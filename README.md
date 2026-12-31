@@ -4,9 +4,9 @@ The browser game lives in [nopeustesti](nopeustesti/). Run `node serve.cjs` from
 
 ## Versioned mobile test links
 
-For each published gameplay, renderer, or diagnostic update, increment the numeric `?v=` on **all** local script and stylesheet URLs in [the game entry page](nopeustesti/index.html), including the lazy performance-overlay import. Keep these literal URLs versioned so the browser can preload scripts in their original order. The lobby, overlay, and hit trace read the build number from the versioned theme script. If an image, font, or sound changes under an existing filename, also version its asset references or give it a new filename.
+For each published gameplay, renderer, or diagnostic update, use local day, month and 24-hour time (`vDDMM.HHmm`) and set `?v=DDMM.HHmm` on **all** local script and stylesheet URLs in [the game entry page](nopeustesti/index.html), including the lazy performance-overlay import. Keep these literal URLs versioned so the browser can preload scripts in their original order. The lobby, overlay, and hit trace read the build number from the versioned theme script. If an image, font, or sound changes under an existing filename, also version its asset references or give it a new filename.
 
-Share the new build number in the **page URL** as well, for example `/nopeustesti/?v=3&ground=compare`. This refreshes the entry HTML as well as its dependencies. Use `&perf=1` to see the loaded version during play. The page parameter is a cache key; the version displayed by the game comes from the loaded build.
+Share the new build number in the **page URL** as well, for example `/nopeustesti/?v=3112.1518&ground=compare`. This refreshes the entry HTML as well as its dependencies. Use `&perf=1` to see the loaded version during play. The page parameter is a cache key; the version displayed by the game comes from the loaded build.
 
 ## Build 57 menu motion and glow
 

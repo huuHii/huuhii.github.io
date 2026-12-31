@@ -29,7 +29,7 @@ const CHARACTER_CONFIG = [
   },
   {
     id: 'pig', name: 'Pig', description: 'Pigs can run up to 18 km/h.',
-    price: 175, sizeScale: .86, ballSizeScale: 0.73,
+    price: 60, sizeScale: .86, ballSizeScale: 0.73,
     animations: {
       idle: characterSheet('pig/Pig-Idle-132x75-12.png', 3, { fps: 6 }),
       run: characterSheet('pig/Pig-Run-132x76-20.png', 4, { fps: 45 }),
@@ -49,7 +49,7 @@ const CHARACTER_CONFIG = [
   },
   {
     id: 'turtle', name: 'Turtle', description: 'A leatherback turtle has been clocked at 35 km/h.',
-    price: 50, sizeScale: .75, ballSizeScale: .67,
+    price: 20, sizeScale: .75, ballSizeScale: .67,
     animations: {
       idle: characterSheet('turtle/Turtle-Idle-118x60-12.png', 3, { fps: 8 }),
       run: characterSheet('turtle/Turtle-Run-118x62-20.png', 4, { fps: 30 }),
@@ -69,7 +69,7 @@ const CHARACTER_CONFIG = [
   },
   {
     id: 'cow', name: 'Cow', description: 'Cows can run up to 40 km/h.',
-    price: 225, sizeScale: 1.2, ballSizeScale: 0.7,
+    price: 200, sizeScale: 1.2, ballSizeScale: 0.7,
     animations: {
       idle: characterSheet('cow/Cow-Idle-166x105-12.png', 3, { fps: 6 }),
       run: characterSheet('cow/Cow-Run-200x105-24.png', 5, { fps: 40 }),
@@ -79,7 +79,7 @@ const CHARACTER_CONFIG = [
   },
   {
     id: 'gorilla', name: 'Gorilla', description: 'Gorillas can sprint at about 40 km/h.',
-    price: 150, sizeScale: 1.4, ballSizeScale: .8,
+    price: 200, sizeScale: 1.4, ballSizeScale: .8,
     animations: {
       idle: characterSheet('gorilla/Gorilla-Idle-106x110-6.png', 2, { fps: 6 }),
       run: characterSheet('gorilla/Gorilla-Running-149x110-10.png', 3, { fps: 14 }),
@@ -89,7 +89,7 @@ const CHARACTER_CONFIG = [
   },
   {
     id: 'kangaroo', name: 'Kangaroo', description: 'Kangaroos can hop at 64 km/h.',
-    price: 175, sizeScale: 1.5, ballSizeScale: 0.7,
+    price: 200, sizeScale: 1.5, ballSizeScale: 0.7,
     animations: {
       idle: characterSheet('kangaroo/Kangaroo-Idle-139x139-12.png', 3, { fps: 6 }),
       run: characterSheet('kangaroo/Kangaroo-Run-180x131-26.png', 5, { fps: 40 }),
@@ -109,7 +109,7 @@ const CHARACTER_CONFIG = [
   },
   {
     id: 'shark', name: 'Shark', description: 'Sharks can swim at 70 km/h.',
-    price: 350, sizeScale: 1.15, ballSizeScale: 0.73,
+    price: 200, sizeScale: 1.15, ballSizeScale: 0.73,
     animations: {
       idle: characterSheet('shark/Shark-Idle-211x91-16.png', 4, { fps: 6 }),
       run: characterSheet('shark/Shark-Run-211x91-16.png', 4, { fps: 20 }),
@@ -119,7 +119,7 @@ const CHARACTER_CONFIG = [
   },
   {
     id: 'duck', name: 'Duck', description: 'Quack quack quack!',
-    price: 175, sizeScale: 1, ballSizeScale: 0.65,
+    price: 100, sizeScale: 1, ballSizeScale: 0.65,
     animations: {
       idle: characterSheet('duck/Duck-Idle-106x109-12.png', 3, { fps: 6 }),
       run: characterSheet('duck/Duck-Run-112x111-12.png', 3, { fps: 32 }),

@@ -1775,7 +1775,12 @@
       const index = Platformer.previewAt(x, y);
       if (index === undefined) return;
       if (index !== runnerIndex) stepCarousel(index - runnerIndex);
-      else if (availableRunner(runners[index].id)) screenNavigate('right');
+      else {
+        const runner = runners[index];
+        if (ownsRunner(runner.id) || (canBuy(runner.id) && GameRecords.coins >= runner.price)) {
+          screenNavigate('right');
+        }
+      }
       return true;
     }, {
       spacing(x, y) {
