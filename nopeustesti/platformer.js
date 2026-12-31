@@ -1294,14 +1294,15 @@ const Platformer = (() => {
     }
     visible.sort((a, b) => b.depth - a.depth);
     carousel.hits = [];
-    for (let layer = 0; layer < previewArt.length; layer++) {
-      previewArt[layer].toggleAttribute('hidden', layer >= visible.length);
-    }
+    // Keep the focused animal on the front canvas when the neighbors return.
+    const firstLayer = previewArt.length - visible.length;
+    for (let i = 0; i < firstLayer; i++) previewArt[i].toggleAttribute('hidden', true);
     for (const [layer, { index, slot, depth }] of visible.entries()) {
+      const art = previewArt[firstLayer + layer];
       const player = carousel.players[index];
       const sprite = !MenuCamera.reducedMotion && player.clips.run ? runnerFrame(player, 'run', now) : player;
       if (!sprite.pixelHeight) {
-        previewArt[layer].hidden = true;
+        art.hidden = true;
         continue;
       }
       // Fade the outer slot away before switching neighbors at half a step.
@@ -1315,8 +1316,10 @@ const Platformer = (() => {
       const bounce = MenuCamera.reducedMotion || player.clips.run ? 0 :
         Math.abs(Math.sin(stride)) * CHARACTERS_MENU.strideBounce * mix('scale');
       const feet = previewConfig.feet - (depth <= 1 ? far.rise * t * t : mix('rise'));
-      placeAnimal(previewArt[layer], sprite, (x - w / 2) * width,
-        (feet - bounce - h) * height, w * width, h * height, mix('opacity'), carousel.locked[index] && silhouetteColor, carousel.reveal);
+      placeAnimal(art, sprite, (x - w / 2) * width,
+        (feet - bounce - h) * height, w * width, h * height, mix('opacity'), carousel.locked[index] && silhouetteColor,
+        carousel.focus && index === carousel.target ? carousel.reveal : 0);
+      if (art.hidden) art.hidden = false;
       if (Number.isInteger(position)) carousel.hits.push({ index, x, feet, w, h });
     }
   }
@@ -1326,15 +1329,17 @@ const Platformer = (() => {
     resultPass = undefined;
   }
   function showResultPass() {
+    showAnimalPass(lastPassedAnimal, settings.milestone.resultPassMs);
+  }
+  function showAnimalPass(id, duration) {
     stopResultPass();
-    const id = lastPassedAnimal;
     if (!id || MenuCamera.reducedMotion) return;
     const layer = document.createElement('div');
     layer.className = 'menu-runner-world result-pass';
     layer.setAttribute('aria-hidden', 'true');
     const art = document.createElement('canvas');
     layer.append(art);
-    resultPass = { player: milestoneRunner(id), layer, art };
+    resultPass = { player: milestoneRunner(id), layer, art, duration };
     invalidate();
   }
   function drawResultPass(now) {
@@ -1344,13 +1349,13 @@ const Platformer = (() => {
     const w = sprite.pixelWidth * width / canvas.width;
     const h = sprite.pixelHeight * height / canvas.height;
     placeAnimal(art, sprite, -w / 2, projectY(layout.lanes.left) - h, w, h, 1);
-    // Start once the fall has finished. The browser keeps moving the animal
+    // The browser keeps moving the animal
     // behind the HUD independently of sprite updates, including through resize.
     if (!resultPass.motion) {
       canvas.after(layer);
       const motion = layer.animate(
         [{ transform: 'translateX(-30%)' }, { transform: 'translateX(130%)' }],
-        { duration: settings.milestone.resultPassMs, fill: 'forwards' }
+        { duration: resultPass.duration, fill: 'forwards' }
       );
       resultPass.motion = motion;
       motion.onfinish = () => {
@@ -1805,6 +1810,7 @@ const Platformer = (() => {
     finishMenuMove,
     drawMenuArrival,
     setFrameObserver(observer) { frameObserver = observer; },
+    showAnimalPass,
     showResultPass,
     stopResultPass,
     recordPass(id) { lastPassedAnimal = id; },
@@ -1856,8 +1862,8 @@ const Platformer = (() => {
     previewSpacing(x, y) {
       const { feet, maxHeight } = previewConfig;
       const side = previewSide();
-      if (carousel && Math.abs(x - .5) <= side.x + previewConfig.maxWidth * side.scale / 2 &&
-          y >= feet - maxHeight - .025 && y <= feet + .025) return side.x;
+      if (carousel && Math.abs(x - .5) <= side.x + previewConfig.maxWidth * side.scale / 2 + .05 &&
+          y >= feet - maxHeight - .115 && y <= feet + .115) return side.x;
     },
     movePreview(position, target) {
       if (!carousel) return;

@@ -32,9 +32,15 @@ const GAME_AUDIO = {
   const bytes = new Map();
   const buffers = new Map();
   let clackGain;
+  function channelGain(channel) {
+    // Beeps and clicks now peak at the previous level 3 of 5.
+    const peak = channel === 'sfxVolume' ? 1 : 3 / 5;
+    return GAME_AUDIO[channel] / GAME_AUDIO.maxVolume * peak;
+  }
+
   function updateClackGain() {
     if (clackGain?.context && clackGain.context === context) {
-      clackGain.gain.value = GAME_AUDIO.clackVolume / GAME_AUDIO.maxVolume;
+      clackGain.gain.value = channelGain('clackVolume');
     }
   }
   function loadProfile() {
@@ -49,7 +55,7 @@ const GAME_AUDIO = {
   function prepareClackGain(audioContext) {
     if (clackGain?.context !== audioContext) {
       clackGain = audioContext.createGain();
-      clackGain.gain.value = GAME_AUDIO.clackVolume / GAME_AUDIO.maxVolume;
+      clackGain.gain.value = channelGain('clackVolume');
       clackGain.connect(audioContext.destination);
     }
     return clackGain;
@@ -166,7 +172,7 @@ const GAME_AUDIO = {
     }
     try {
       const trim = file === GAME_AUDIO.effects.roll ? 0.6 : file === GAME_AUDIO.effects.tick ? 0.7 : 1;
-      const volume = GAME_AUDIO[channel] / GAME_AUDIO.maxVolume * trim * gainScale;
+      const volume = channelGain(channel) * trim * gainScale;
       if (!volume) return;
       const resume = context?.state === 'running' ? null : unlock();
       const audioContext = context;
@@ -200,7 +206,6 @@ const GAME_AUDIO = {
       const gain = sharedGain ? prepareClackGain(audioContext) : audioContext.createGain();
       source.buffer = buffer;
       if (!sharedGain) {
-        // Full cue volume is 95% of the former first step.
         gain.gain.value = isTone ? volume * .19 : volume;
         gain.connect(audioContext.destination);
       }

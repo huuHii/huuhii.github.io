@@ -104,7 +104,7 @@ const GameRecords = (() => {
   }
   const compareScores = (a, b) => b.score - a.score || (b.date || '').localeCompare(a.date || '');
   const seenScores = new Set();
-  const entries = savedEntries.sort(compareScores).filter(entry => {
+  let entries = savedEntries.sort(compareScores).filter(entry => {
     const identity = entry.profileId ? ['id', entry.profileId] : ['legacy', entry.profile];
     const scoreKey = JSON.stringify([entry.mode, entry.lives, entry.pace, ...identity]);
     if (seenScores.has(scoreKey)) return false;
@@ -115,16 +115,17 @@ const GameRecords = (() => {
     return entries.filter(entry => entry.mode === mode && entry.lives === lives && entry.pace === pace)
       .sort(compareScores);
   }
-  function persist(nextProfiles = profiles, nextActiveId = activeProfileId) {
+  function persist(nextProfiles = profiles, nextActiveId = activeProfileId, nextEntries = entries) {
     try {
       localStorage.setItem(key, JSON.stringify({
-        entries, profiles: nextProfiles, activeProfileId: nextActiveId, profileDataVersion
+        entries: nextEntries, profiles: nextProfiles, activeProfileId: nextActiveId, profileDataVersion
       }));
       return true;
     } catch { return false; }
   }
-  function updateProfiles(nextProfiles, nextActiveId) {
-    if (!persist(nextProfiles, nextActiveId)) return false;
+  function updateProfiles(nextProfiles, nextActiveId, nextEntries = entries) {
+    if (!persist(nextProfiles, nextActiveId, nextEntries)) return false;
+    entries = nextEntries;
     profiles = nextProfiles;
     activeProfileId = nextActiveId;
     return true;
@@ -212,13 +213,17 @@ const GameRecords = (() => {
     },
     ownsTheme(id) { return activeProfile().unlockedThemes.includes(id); },
     unlockTheme(id, amount) { return unlock('unlockedThemes', id, amount); },
-    resetUnlocks() {
+    resetProgress() {
       const profile = activeProfile();
       const preferences = { ...profile.preferences };
       delete preferences.runner;
       if (profile.unlockedThemes.includes(preferences.theme)) delete preferences.theme;
-      const updated = { ...profile, preferences, discoveredRunners: [], unlockedRunners: [], unlockedThemes: [] };
-      return updateProfiles(profiles.map(player => player === profile ? updated : player), profile.id);
+      const updated = {
+        ...profile, preferences, coins: 0, discoveredRunners: [], unlockedRunners: [], unlockedThemes: [],
+        sprintBestMs: {}, sprintBestDates: {}
+      };
+      return updateProfiles(profiles.map(player => player === profile ? updated : player), profile.id,
+        entries.filter(entry => entry.profileId !== profile.id));
     },
     sprintBest(distance) {
       return activeProfile().sprintBestMs?.[distance];

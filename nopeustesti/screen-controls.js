@@ -116,7 +116,7 @@ function bindScreenControls(screen, currentView, navigate, tap, drag, swipe, set
       if (arrows?.length) {
         const bounds = hint.getBoundingClientRect();
         const arrow = target.closest('[data-arrow]') ?? arrows[x < bounds.left + bounds.width / 2 ? 0 : arrows.length - 1];
-        navigate(arrow.dataset.arrow);
+        navigate(arrow.dataset.arrow, target.closest('.camera-hint-label') ? 'label' : 'arrow');
         return;
       }
       const shortcut = target.closest('[data-navigate]');

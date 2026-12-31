@@ -18,7 +18,7 @@ const BALL_ROLL = characterSheet('ball-roll/Ball Roll-Animation-44x43-3.png', 2)
 // Other sheets keep the idle sheet's pixel scale. Omit animations for code motion.
 const CHARACTER_CONFIG = [
   {
-    id: 'snail', name: 'Snail', description: 'A garden snail raced at 2.3 mm/s.',
+    id: 'snail', name: 'Snail', description: 'A garden snail can reach 2.3 mm/s.',
     price: 0, sizeScale: .7, ballSizeScale: .6,
     animations: {
       idle: characterSheet('snail/Snail-Idle-55x43-15.png', 4, { fps: 6 }),
@@ -38,7 +38,7 @@ const CHARACTER_CONFIG = [
     }
   },
   {
-    id: 'rabbit', name: 'Rabbit', description: 'Cottontails can run at 29 km/h.',
+    id: 'rabbit', name: 'Rabbit', description: 'Rabbits can run at 29 km/h.',
     price: 100, sizeScale: 1.03, ballSizeScale: 0.62,
     animations: {
       idle: characterSheet('rabbit/Rabbit-Idle-90x104-12.png', 3, { fps: 6 }),
@@ -58,7 +58,7 @@ const CHARACTER_CONFIG = [
     }
   },
   {
-    id: 'penguin', name: 'Penguin', description: 'Gentoo penguins can swim at 36 km/h.',
+    id: 'penguin', name: 'Penguin', description: 'Penguins can swim at 36 km/h.',
     price: 250, sizeScale: 1.2, ballSizeScale: 0.65,
     animations: {
       idle: characterSheet('penguin/Penguin-Idle-58x94-12.png', 3, { fps: 6 }),
@@ -118,7 +118,7 @@ const CHARACTER_CONFIG = [
     }
   },
   {
-    id: 'duck', name: 'Duck', description: 'Ducks fly at about 80 km/h.',
+    id: 'duck', name: 'Duck', description: 'Quack quack quack!',
     price: 175, sizeScale: 1, ballSizeScale: 0.65,
     animations: {
       idle: characterSheet('duck/Duck-Idle-106x109-12.png', 3, { fps: 6 }),

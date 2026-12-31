@@ -75,6 +75,6 @@ const SETTINGS_MENU = {
     { label: 'GLOW', id: 'glow', type: 'toggle', defaultOn: true },
     { label: 'RENAME PROFILE', type: 'rename' },
     { label: 'DELETE PROFILE', type: 'confirm', id: 'deleteProfile', holdMs: 900, confirmed: 'PROFILE DELETED' },
-    { label: 'RESET UNLOCKS', type: 'confirm', id: 'resetUnlocks', holdMs: 900, confirmed: 'UNLOCKS RESET' }
+    { label: 'RESET PROGRESS', type: 'confirm', id: 'resetProgress', holdMs: 900, confirmed: 'PROGRESS RESET' }
   ]
 };

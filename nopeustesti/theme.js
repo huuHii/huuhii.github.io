@@ -185,12 +185,32 @@ const GAME_THEMES = [
     deviceHue: 213, deviceInk: '#ffda56', buttonColor: { hue: 43, saturation: 1.5 }
   },
   {
-    id: 'leet', name: 'LEET', price: 1337,
+    id: 'leet', name: 'PC 86', price: 1000,
     screenColor: '#462315', handheldBg: '#867660',
     background: { topColor: '#fff3d4', bottomColor: '#c4ae8c' },
     ledColor: '#ffda82', textGlowColor: '#ff912b', iconGlowColor: '#ffad40',
     deviceHue: 37, deviceInk: '#402d26', buttonFrameSaturation: .35,
     buttonColor: { hue: 3, saturation: 1.45, brightness: .91 }
+  },
+  {
+    id: 'super16', name: 'SUPER 16', price: 1000,
+    screenColor: '#302653', handheldBg: '#92919d',
+    background: { topColor: '#efeff4', bottomColor: '#b7b6c1' },
+    ledColor: '#eee5ff', textGlowColor: '#ba9bff', iconGlowColor: '#cbb4ff',
+    deviceHue: null, deviceInk: '#43356b', buttonFrameBrightness: .94,
+    buttonColor: { hue: 253, saturation: 1.05, brightness: .83 },
+    buttonOverrides: {
+      red: { hue: 245, saturation: .42, brightness: 1.42 },
+      yellow: { hue: 245, saturation: .42, brightness: 1.42 }
+    }
+  },
+  {
+    id: 'retro30', name: 'RETRO 30', price: 1337,
+    screenColor: '#222641', handheldBg: '#777571',
+    background: { topColor: '#e9e5e0', bottomColor: '#bcb6b1' },
+    ledColor: '#fff3e5', textGlowColor: '#ffc6d9', iconGlowColor: '#ffcbdc',
+    deviceHue: null, deviceInk: '#191b52', buttonFrameBrightness: .9,
+    buttonColor: { hue: 326, saturation: 1.18, brightness: .88 }
   },
   {
     id: 'dexter', name: 'DEXTER', price: 1999,
@@ -225,7 +245,8 @@ const themeRoot = document.documentElement;
 const keycapTheme = GAME_THEME.keycaps;
 function buttonPaint(theme, slot) {
   const colors = BUTTON_CONFIG.arrowPresets['arrows-v1'];
-  const { buttonColor, deviceHue } = theme;
+  const { deviceHue } = theme;
+  const buttonColor = theme.buttonOverrides?.[slot] ?? theme.buttonColor;
   if (buttonColor === undefined && deviceHue !== undefined) return { hue: deviceHue, saturation: 1 };
   if (typeof buttonColor === 'object') return buttonColor;
   const color = !buttonColor || buttonColor === 'default' ? slot : buttonColor;

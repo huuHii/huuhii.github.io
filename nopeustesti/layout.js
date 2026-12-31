@@ -13,7 +13,7 @@ const GAME_LAYOUT = {
     screen: { width: 100, height: 50, bottom: 55 },
     // verticalSpread: 0 leaves only minGap between up/down, 1 fits a full middle row.
     // horizontalSpread sets the side-button spacing; compact rows also need room beside the center faces.
-    buttons: { size: 100, gap: 0, squareGap: 15, rowGap: 10, x: 50, y: 0, horizontalSpread: .1, verticalSpread: 0.5 },
+    buttons: { size: 90, gap: 0, squareGap: 15, rowGap: 10, x: 50, y: 0, horizontalSpread: .1, verticalSpread: 0.5 },
     sidePadding: 5, topPadding: 3, bottomPadding: 5, screenButtonGap: .9
   },
   keypad: {

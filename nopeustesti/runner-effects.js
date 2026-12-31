@@ -79,7 +79,9 @@ const RunnerEffects = (() => {
       const { config, actions, marks } = stream;
       if (stream !== burst) {
         const onset = config.startBpm ?? startBpm;
-        const intensity = ramp(bpm, onset);
+        const pace = ramp(bpm, onset);
+        // Start bounce dust halfway up the ramp, preserving the same peak.
+        const intensity = config === dust && clip === 'roll' ? .5 + .5 * pace : pace;
         const rate = mix(config.rate, intensity);
         if (actions.includes(clip) && rate > 0 && stream.time != null) {
           // Braking can reduce emission, but catch-up and faster beats cannot

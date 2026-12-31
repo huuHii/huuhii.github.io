@@ -617,8 +617,8 @@
     const amount = formatCoins(runner.price);
     const buy = canBuy(runner.id);
     if (buy) appendPrice(details, amount, false);
-    setEdgeItems(nav, [themeHint, buy
-      ? hint('right', runner.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY (${amount})`, !directionsFirst)
+    setEdgeItems(nav, [themeHint, buy && GameRecords.coins >= runner.price
+      ? hint('right', `BUY (${amount})`, !directionsFirst)
       : homeHint('right')]);
     target.replaceChildren(content, nav);
     target.dataset.runnerLocked = String(!availableRunner(runner.id));
@@ -627,7 +627,7 @@
   const themes = ThemeManager.themes;
   const themePitch = .29;
   const themeTop = parseFloat(CUSTOMIZE_CONFIG.themes.detailsTop) / 100;
-  const inThemeRow = y => y >= themeTop + .01 && y <= themeTop + .40;
+  const inThemeRow = (y, padding = 0) => y >= themeTop + .01 - padding && y <= themeTop + .40 + padding;
   const themeNames = themes.map(makeNameOption);
   function makeNameOption({ name }) {
     const node = element('span', 'theme-option', name);
@@ -1327,11 +1327,8 @@
     settingsPanel.removeAttribute('data-indicators-lit');
     settingsPanel.querySelector('[data-show-description]')?.removeAttribute('data-show-description');
     settingsConfirmed = false;
-    if (view === 'characters') {
-      stopCarousel();
-      moveCarousel(runnerIndex);
-    }
-    if (target === 'home' && !ownsRunner(runners[runnerIndex].id)) runnerIndex = profileRunnerIndex();
+    // Freeze the outgoing carousel exactly where it was until the pan finishes.
+    if (view === 'characters') stopCarousel();
     if (target === 'themes') carouselPosition = themeIndex;
     if (target === 'characters') {
       carouselPosition = runnerIndex;
@@ -1359,6 +1356,7 @@
       selectPanel(view);
       if (view === 'settings') scheduleSettingsDescription();
       if (view === 'home') {
+        runnerIndex = profileRunnerIndex();
         Platformer.enterRunner(runners[runnerIndex], 'home');
         playHomeSequence();
       }
@@ -1435,7 +1433,7 @@
 
   document.addEventListener('game-button-press', ({ detail: { color } }) => navigate(directions[color], color));
 
-  function navigate(direction, color) {
+  function navigate(direction, color, source) {
     cancelAnimationFrame(settingsScrollFrame);
     if (blocksInput() || window.GameSession?.blocksMenu) return;
     if (!direction) return;
@@ -1501,9 +1499,9 @@
                     return;
                   }
                   restoreProfile(setting.id);
-                } else if (setting.id === 'resetUnlocks') {
-                  if (!GameRecords.resetUnlocks()) {
-                    announcement.textContent = 'COULD NOT RESET UNLOCKS';
+                } else if (setting.id === 'resetProgress') {
+                  if (!GameRecords.resetProgress()) {
+                    announcement.textContent = 'COULD NOT RESET PROGRESS';
                     return;
                   }
                   restoreProfile(setting.id);
@@ -1557,9 +1555,8 @@
       else if (direction === 'right') {
         const runner = runners[runnerIndex];
         if (carouselGoal !== undefined) return;
-        if (canBuy(runner.id)) {
-          if (GameRecords.coins < runner.price) announcement.textContent = 'NOT ENOUGH COINS';
-          else if (!GameRecords.unlockRunner(runner.id, runner.price)) announcement.textContent = 'COULD NOT SAVE PURCHASE';
+        if ((color || source === 'label') && canBuy(runner.id) && GameRecords.coins >= runner.price) {
+          if (!GameRecords.unlockRunner(runner.id, runner.price)) announcement.textContent = 'COULD NOT SAVE PURCHASE';
           else {
             GameAudio.menuEffect('purchase');
             drawCharacters();
@@ -1568,7 +1565,6 @@
           return;
         }
         if (ownsRunner(runner.id)) GameRecords.setPreference('runner', runner.id);
-        else runnerIndex = profileRunnerIndex();
         navigateTo('home');
       }
     } else if (view === 'themes') {
@@ -1698,13 +1694,13 @@
     };
   }
 
-  function screenNavigate(direction) {
+  function screenNavigate(direction, source) {
     const before = view;
     const index = settingsIndex;
     const tempo = view === 'practice' && previewBpm();
     const setting = view === 'settings' && visibleSettings()[index];
     const value = setting && settingsValue(setting);
-    navigate(direction);
+    navigate(direction, undefined, source);
     if (MenuCamera.moving || view !== before) return;
     // Carousel motion, purchases and volume previews provide their own feedback.
     if (!blocksInput()) {
@@ -1783,7 +1779,7 @@
       return true;
     }, {
       spacing(x, y) {
-        if (profileMode || view === 'themes') return inThemeRow(y) && x > .08 && x < .92 ? themePitch : 0;
+        if (profileMode || view === 'themes') return inThemeRow(y, .09) && x > .04 && x < .96 ? themePitch : 0;
         return Platformer.previewSpacing(x, y);
       },
       catchSpin() {

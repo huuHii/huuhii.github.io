@@ -382,7 +382,7 @@
     discoveries = [];
     const options = CHARACTERS_MENU.options.filter(r => !sprintGoal || r.milestone.taps <= sprintGoal);
     animalRun = !isPractice && !pi
-      ? planAnimalRun(options, id => GameRecords.discoveredRunner(id))
+      ? planAnimalRun(options, GameRecords.statistics, id => GameRecords.discoveredRunner(id))
       : { encounters: [] };
     Platformer.setEncounters(animalRun.encounters);
     GameMenu.prepareForGame(isPractice);
@@ -421,12 +421,16 @@
     const token = session;
     const { holdSeconds } = GAME_COUNTDOWN;
     function showReady() {
+      const cameo = animalRun.encounters.find(r => r.milestone === animalRun.rare);
+      // Use 80% of the two holds, leaving time to clear the screen before GO.
+      if (cameo) Platformer.showAnimalPass(cameo.id, 2 * holdSeconds * 1000 * .8);
       if (cueAudio) GameAudio.countdown();
       ScreenText.show('READY', 'scroll-stop', { onComplete() {
         GameLights.ready(holdSeconds, () => {
           if (cueAudio) GameAudio.countdown();
           ScreenText.show('SET', 'static');
           beatTimer = setTimeout(() => {
+            Platformer.stopResultPass();
             phase = 'playing';
             nextBeat = runStartedAt = performance.now();
             if (sprintGoal) startSprint();
