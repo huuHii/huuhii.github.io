@@ -162,15 +162,15 @@ const ResultsScreen = (() => {
         detailItems = [
           mode === 'ENDURANCE' ? `${speed} BPM pace` : `${speed} taps/min reached`
         ];
+        const missedRare = rare && score < rare.taps;
+        if (missedRare) addDistance(rare);
         if (mode === 'SPRINT') {
           const { reached, next } = resultMilestone(score, rare);
           milestoneText.textContent = applyCase(reached.animal, settings.milestone.casing);
-          if (next) {
-            const animal = document.createElement('span');
-            animal.style.color = 'color-mix(in srgb, var(--led-color) 80%, white)';
-            animal.textContent = next.animal;
-            detailItems.push([`${next.taps - score} taps to `, animal]);
-          } else detailItems.push('Top speed reached');
+          if (!missedRare) {
+            if (next) addDistance(next);
+            else detailItems.push('Top speed reached');
+          }
         } else {
           milestoneText.textContent = pace;
           if (mode === 'MARATHON') {
@@ -180,6 +180,15 @@ const ResultsScreen = (() => {
             if (reached) detailItems.push(`${reached.title} reached`);
             if (next) detailItems.push(`${(next.score - score).toLocaleString()} m to ${next.title}`);
           }
+        }
+        function addDistance(target) {
+          const animal = document.createElement('span');
+          animal.style.color = 'color-mix(in srgb, var(--led-color) 80%, white)';
+          animal.textContent = target.animal;
+          const remaining = target.taps - score;
+          const distance = [`${remaining} ${remaining === 1 ? 'tap' : 'taps'} to `, animal];
+          if (missedRare) detailItems.unshift(distance);
+          else detailItems.push(distance);
         }
         section.style.setProperty('--results-details-gap', settings.details.itemGap);
       }

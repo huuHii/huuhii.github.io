@@ -380,10 +380,13 @@
     pi = mode === 'PI CODE';
     sprintGoal = mode === 'REACTION' ? GameMenu.sprintDistance : 0;
     discoveries = [];
-    const options = CHARACTERS_MENU.options.filter(r => !sprintGoal || r.milestone.taps <= sprintGoal);
-    animalRun = !isPractice && !pi
-      ? planAnimalRun(options, GameRecords.statistics, id => GameRecords.discoveredRunner(id))
-      : { encounters: [] };
+    const options = CHARACTERS_MENU.options.filter(r =>
+      r.id !== GameMenu.currentRunner.id &&
+      (!isPractice || r.milestone.rarity === 'common') &&
+      (!sprintGoal || r.milestone.taps <= sprintGoal));
+    animalRun = pi ? { encounters: [] } : planAnimalRun(
+      options, GameRecords.statistics, id => GameRecords.discoveredRunner(id)
+    );
     Platformer.setEncounters(animalRun.encounters);
     GameMenu.prepareForGame(isPractice);
     practice = isPractice;
@@ -483,7 +486,7 @@
     if (passed.length) {
       // The final Reaction tap ends the scene before another animation frame.
       Platformer.recordPass(passed.at(-1).id);
-      discoveries.push(...GameRecords.discoverRunners(passed.map(r => r.id)));
+      if (!practice) discoveries.push(...GameRecords.discoverRunners(passed.map(r => r.id)));
     }
     if (sprintGoal) {
       if (score === sprintGoal) finishSprint();

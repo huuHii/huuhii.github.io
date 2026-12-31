@@ -17,8 +17,8 @@ android {
     defaultConfig {
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
-        versionName = "v3112.1518"
+        versionCode = 3
+        versionName = "v3112.1551"
         val endpoint = rootProject.file("update-url.txt")
         val url = if (endpoint.exists()) endpoint.readText().trim() else ""
         require(url.isEmpty() || url.matches(Regex("https://script[.]google[.]com/macros/s/[A-Za-z0-9_-]+/exec")))

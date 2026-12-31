@@ -1822,6 +1822,7 @@
 
   window.GameMenu = {
     get current() { return view; },
+    get currentRunner() { return runners[runnerIndex]; },
     get gameMode() {
       return settingsValue(SETTINGS_MENU.rows.find(row => row.id === 'gameMode'));
     },
