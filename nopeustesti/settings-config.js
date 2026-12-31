@@ -27,8 +27,9 @@ const SETTINGS_MENU = {
       label: 'GAME MODE',
       id: 'gameMode',
       type: 'choice',
-      options: ['SPRINT', 'MARATHON', 'ENDURANCE', 'PI CODE']
+      options: ['SPRINT', 'REACTION', 'MARATHON', 'ENDURANCE', 'PI CODE']
     },
+    { label: 'DISTANCE', id: 'sprintDistance', mode: 'REACTION', type: 'choice', options: ['100', '400', '1000'] },
     { label: 'LIVES', id: 'marathonLives', mode: 'MARATHON', type: 'choice', options: ['1', '2', '3'], defaultValue: '2' },
     { label: 'LIVES', id: 'enduranceLives', mode: 'ENDURANCE', type: 'choice', options: ['1', '2', '3'], defaultValue: '2' },
     {
@@ -47,7 +48,7 @@ const SETTINGS_MENU = {
       label: 'MOVEMENT SOUNDS', id: 'movementSounds', type: 'toggle', defaultOn: true,
       description: 'Plays sound effects when you jump or roll.'
     },
-    { label: 'DIM LIGHTS', id: 'dimLights', type: 'level', max: DIM_LIGHTS.brightnessPercentByLevel.length - 1 },
+    { label: 'DIM LIGHTS', id: 'dimLights', type: 'level', defaultValue: 4, max: DIM_LIGHTS.brightnessPercentByLevel.length - 1 },
     {
       label: 'BPM INDICATOR',
       id: 'bpmIndicator',
@@ -67,11 +68,11 @@ const SETTINGS_MENU = {
       id: 'buttonColours',
       type: 'choice',
       options: buttonColourOrders(),
-      defaultValue: 'R/Y/B/G'
+      defaultValue: 'G/Y/R/B'
     },
-    { label: 'CRT EFFECT', id: 'crt', type: 'toggle', defaultOn: false },
+    { label: 'CRT EFFECT', id: 'crt', type: 'toggle', defaultOn: true },
     { label: 'SCREEN CURVATURE', id: 'curvature', type: 'toggle', defaultOn: false },
-    { label: 'GLOW', id: 'glow', type: 'toggle', defaultOn: false },
+    { label: 'GLOW', id: 'glow', type: 'toggle', defaultOn: true },
     { label: 'RENAME PROFILE', type: 'rename' },
     { label: 'DELETE PROFILE', type: 'confirm', id: 'deleteProfile', holdMs: 900, confirmed: 'PROFILE DELETED' },
     { label: 'RESET UNLOCKS', type: 'confirm', id: 'resetUnlocks', holdMs: 900, confirmed: 'UNLOCKS RESET' }

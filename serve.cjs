@@ -1,6 +1,6 @@
 const http = require('node:http');
-const { createReadStream } = require('node:fs');
-const { realpath, stat } = require('node:fs/promises');
+const { createReadStream, watch } = require('node:fs');
+const { realpath, stat, readFile } = require('node:fs/promises');
 const path = require('node:path');
 
 const host = '127.0.0.1';
@@ -20,12 +20,30 @@ const types = {
 
 async function start() {
   const root = await realpath(path.join(__dirname, 'nopeustesti'));
+  const live = process.env.NOPEUSTESTI_LIVE === '1';
+  const clients = new Set();
+  if (live) {
+    let timer;
+    watch(root, { recursive: true, persistent: false }, () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        for (const client of clients) client.write('data: reload\n\n');
+      }, 400);
+    });
+  }
   const server = http.createServer(async (request, response) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       response.writeHead(405, { Allow: 'GET, HEAD' }).end();
       return;
     }
 
+    if (live && request.url === '/__reload' && request.method === 'GET') {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+      response.write(': ready\n\n');
+      clients.add(response);
+      response.on('close', () => clients.delete(response));
+      return;
+    }
     let file;
     let info;
     try {
@@ -43,6 +61,15 @@ async function start() {
         return;
       }
       info = await stat(file);
+      if (live && file === path.join(root, 'index.html')) {
+        const html = await readFile(file, 'utf8');
+        response.writeHead(200, { 'Content-Type': types['.html'], 'Cache-Control': 'no-store' });
+        response.end(html.replace('</body>', `<script>
+          const reloadEvents = new EventSource('/__reload');
+          reloadEvents.onmessage = () => location.reload();
+        </script></body>`));
+        return;
+      }
       if (!info.isFile()) {
         response.writeHead(404).end();
         return;

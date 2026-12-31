@@ -4,10 +4,10 @@ const GAME_AUDIO = {
   beepVolume: 5,
   sfxVolume: 3,
   maxVolume: 5,
-  sounds: { press: 'button-press.mp3', release: 'button-release.mp3', gameOver: 'gameover.mp3' },
+  sounds: { press: 'button-press.mp3', release: 'button-release.mp3', gameOver: 'gameover.mp3', countdown: 'sfx/countdown-low.wav', countdownGo: 'sfx/countdown-high.wav' },
   effects: {
-    transition: 'sfx/menu-transition.wav',
-    coin: 'sfx/retrocoin2.wav', whoosh: 'sfx/whoosh-quick-trimmed.wav', roll: 'sfx/jump.wav',
+    transition: 'sfx/menu-transition.wav', hurt: 'sfx/hurt.mp3',
+    coin: 'sfx/retrocoin2.wav', whoosh: 'sfx/retrojump4.wav', roll: 'sfx/jump.wav',
     tick: 'sfx/tick.wav?v=2', scoreTick: 'sfx/score-tick.wav?v=3', scoreLand: 'sfx/score-land.mp3?v=1',
     unlockHighscore: 'sfx/unlock-highscore-sound.mp3?v=1', purchase: 'sfx/purchase.wav'
   },
@@ -67,7 +67,7 @@ const GAME_AUDIO = {
     }
     return bytes.get(file);
   }
-  const cueFiles = [...Object.values(GAME_AUDIO.tones), GAME_AUDIO.sounds.gameOver];
+  const cueFiles = [...Object.values(GAME_AUDIO.tones), GAME_AUDIO.sounds.gameOver, GAME_AUDIO.sounds.countdown, GAME_AUDIO.sounds.countdownGo];
   function soundEnabled() {
     return !disabledForComparison && (GAME_AUDIO.clackVolume || GAME_AUDIO.beepVolume || GAME_AUDIO.sfxVolume);
   }
@@ -154,7 +154,8 @@ const GAME_AUDIO = {
   });
   addEventListener('pagehide', background);
   addEventListener('pageshow', () => { if (context) unlock(); });
-  async function play(file, channel, gainScale = 1) {
+  const countdownGain = 2.4;
+  async function play(file, channel, gainScale = 1, withCountdown = false, signal) {
     // Don't queue sounds to unexpectedly play when the app is reopened.
     if (disabledForComparison || document.hidden || needsFreshContext) return;
     const isTone = channel === 'beepVolume';
@@ -172,12 +173,27 @@ const GAME_AUDIO = {
       const playbackGeneration = generation;
       if (!audioContext) return;
       const requestedAt = resume ? performance.now() : 0;
-      const buffer = await decode(file, audioContext);
+      let buffer = await decode(file, audioContext);
+      if (buffer && withCountdown) {
+        const countdown = await decode(GAME_AUDIO.sounds.countdownGo, audioContext);
+        if (countdown) {
+          const mixed = audioContext.createBuffer(buffer.numberOfChannels,
+            Math.max(buffer.length, countdown.length), buffer.sampleRate);
+          for (let channel = 0; channel < mixed.numberOfChannels; channel++) {
+            const samples = mixed.getChannelData(channel);
+            samples.set(buffer.getChannelData(channel));
+            const overlay = countdown.getChannelData(0);
+            for (let i = 0; i < overlay.length; i++) samples[i] += overlay[i] * countdownGain;
+          }
+          buffer = mixed;
+        }
+      }
       if (resume && buffer) {
         await resume;
         // A gesture that unlocked audio late mustn't replay a backlog of old taps.
-        if (performance.now() - requestedAt >= buffer.duration * 1000) return;
+        if (!signal && performance.now() - requestedAt >= buffer.duration * 1000) return;
       }
+      if (signal?.aborted) return;
       if (!buffer || document.hidden || playbackGeneration !== generation || audioContext !== context || audioContext.state !== 'running' || (isTone && request !== toneRequest)) return;
       const source = audioContext.createBufferSource();
       const sharedGain = channel === 'clackVolume';
@@ -232,9 +248,13 @@ const GAME_AUDIO = {
     },
     press: () => play(GAME_AUDIO.sounds.press, 'clackVolume'),
     release: () => play(GAME_AUDIO.sounds.release, 'clackVolume'),
-    menuEffect: name => play(GAME_AUDIO.effects[name], 'sfxVolume', 10 ** (1.5 / 20)),
-    effect: name => play(GAME_AUDIO.effects[name], 'sfxVolume', name === 'coin' ? 0.7 : name === 'whoosh' ? 1.15 : name === 'scoreLand' ? 0.562 : 1),
-    tone: color => play(GAME_AUDIO.tones[color], 'beepVolume'),
+    menuEffect: name => play(GAME_AUDIO.effects[name], 'sfxVolume', 10 ** ((name === 'transition' ? 6 : 1.5) / 20)),
+    effect(name, signal) {
+      const gain = name === 'coin' ? 0.7 : name === 'hurt' ? 0.44 : name === 'whoosh' ? 1.15 : name === 'scoreLand' ? 0.562 : 1;
+      return play(GAME_AUDIO.effects[name], 'sfxVolume', gain, false, signal);
+    },
+    tone: (color, withCountdown = false) => play(GAME_AUDIO.tones[color], 'beepVolume', 1, withCountdown),
+    countdown: () => play(GAME_AUDIO.sounds.countdown, 'beepVolume', countdownGain),
     gameOver: () => play(GAME_AUDIO.sounds.gameOver, 'beepVolume'),
     stopTone() {
       toneRequest++;

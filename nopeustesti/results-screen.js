@@ -36,11 +36,11 @@ const ResultsScreen = (() => {
   const track = section.querySelector('.run-results-track');
   const ticker = section.querySelector('.run-results-ticker');
   const continueButton = section.querySelector('.run-results-continue');
-  const milestones = [...SPEED_MILESTONES].sort((a, b) => a.taps - b.taps);
   const number = new Intl.NumberFormat();
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let isPi = false;
   let frame = null;
+  let resultId = 0;
   let titleEntry;
   let onContinue;
   function applyLayout({ title, score, details, continue: continueControl }, subtitle) {
@@ -78,17 +78,24 @@ const ResultsScreen = (() => {
   }
 
   function cancelAnimations() {
+    resultId++;
+    ResultConfetti.stop();
     titleEntry?.cancel();
     titleEntry = undefined;
     cancelAnimationFrame(frame);
     frame = null;
   }
 
-  function landScore(newHighscore) {
-    GameAudio.effect('scoreTick');
-    GameAudio.effect('scoreLand');
-    if (newHighscore) GameAudio.effect('unlockHighscore');
+  async function landScore(newHighscore, sprint = false) {
+    Platformer.showResultPass();
     milestoneText.hidden = false;
+    if (!sprint) GameAudio.effect('scoreTick');
+    const id = resultId;
+    // Audio resolves after playback starts (or immediately when muted).
+    await GameAudio.effect('scoreLand');
+    if (!newHighscore || id !== resultId) return;
+    if (!sprint) GameAudio.effect('unlockHighscore');
+    ResultConfetti.show();
   }
 
   function countUp(finalScore, newHighscore) {
@@ -124,13 +131,18 @@ const ResultsScreen = (() => {
     frame = requestAnimationFrame(tick);
   }
 
-  continueButton.addEventListener('click', () => onContinue?.());
+  section.closest('.score-screen').addEventListener('click', () => {
+    if (!section.hidden) onContinue?.();
+  });
 
   return {
-    show({ mode, pace, score, speed, timeMs, decimal, newHighscore }, confirm) {
+    show({ mode, pace, score, speed, timeMs, decimal, coinsCollected = 0, rare, newHighscore }, confirm) {
       cancelAnimations();
       onContinue = confirm;
       isPi = decimal !== undefined;
+      const sprint = mode === 'REACTION';
+      section.toggleAttribute('data-sprint', sprint);
+      continueButton.textContent = `CONTINUE ${GameButtons.label(isPi ? '6' : 'green').toUpperCase()}`;
       const settings = isPi ? PI_RESULTS_SCREEN : RESULTS_SCREEN;
       const { title } = settings;
       applyLayout(settings, isPi ? PI_RESULTS_SCREEN.decimal : RESULTS_SCREEN.milestone);
@@ -139,20 +151,26 @@ const ResultsScreen = (() => {
       milestoneText.hidden = true;
       titleText.textContent = applyCase(title.text, title.casing);
       let detailItems;
-      if (isPi) {
+      if (sprint) {
+        titleText.textContent = 'SPRINT ' + score;
+        milestoneText.textContent = score + '/' + score;
+        detailItems = [];
+      } else if (isPi) {
         milestoneText.textContent = `${settings.decimal.label}: ${decimal}`;
         detailItems = [`${settings.details.timeLabel}: ${formatRunTime(timeMs)}`];
       } else {
         detailItems = [
-          `Total time: ${formatRunTime(timeMs)}`,
-          mode === 'ENDURANCE' ? `Pace: ${speed} BPM` : `Speed reached: ${speed} taps/min`
+          mode === 'ENDURANCE' ? `${speed} BPM pace` : `${speed} taps/min reached`
         ];
         if (mode === 'SPRINT') {
-          const reached = milestones.findLast(milestone => milestone.taps <= score);
-          const next = milestones.find(milestone => milestone.taps > score);
-          milestoneText.textContent = applyCase(reached?.animal ?? milestones[0]?.animal ?? '', settings.milestone.casing);
-          detailItems.push(next ? `Taps away from next milestone: ${next.taps - score} (${next.animal})`
-            : 'All animal milestones reached');
+          const { reached, next } = resultMilestone(score, rare);
+          milestoneText.textContent = applyCase(reached.animal, settings.milestone.casing);
+          if (next) {
+            const animal = document.createElement('span');
+            animal.style.color = 'color-mix(in srgb, var(--led-color) 80%, white)';
+            animal.textContent = next.animal;
+            detailItems.push([`${next.taps - score} taps to `, animal]);
+          } else detailItems.push('Top speed reached');
         } else {
           milestoneText.textContent = pace;
           if (mode === 'MARATHON') {
@@ -169,15 +187,29 @@ const ResultsScreen = (() => {
       copy.className = 'run-results-copy';
       for (const detail of detailItems) {
         const item = document.createElement('span');
-        item.textContent = detail;
+        item.append(...[detail].flat());
         copy.append(item);
+      }
+      if (!isPi && !sprint) {
+        const coins = document.createElement('span');
+        coins.className = 'game-metric';
+        const icon = document.createElement('span');
+        icon.className = 'led-icon hud-coin';
+        icon.setAttribute('aria-hidden', 'true');
+        coins.append(icon, `${formatCoins(coinsCollected)} coins collected`);
+        copy.append(coins);
       }
       const duplicate = copy.cloneNode(true);
       duplicate.setAttribute('aria-hidden', 'true');
       track.replaceChildren(copy, duplicate);
       section.hidden = false;
       setScrollTiming();
-      if (isPi) {
+      if (sprint) {
+        scoreText.textContent = formatSprintTime(timeMs);
+        scoreText.setAttribute('aria-label', 'Time ' + scoreText.textContent);
+        scoreText.hidden = false;
+        landScore(newHighscore, true);
+      } else if (isPi) {
         scoreText.textContent = number.format(score);
         scoreText.setAttribute('aria-label', 'Score ' + score);
         scoreText.hidden = false;
@@ -198,6 +230,7 @@ const ResultsScreen = (() => {
       }
     },
     hide() {
+      Platformer.stopResultPass();
       cancelAnimations();
       onContinue = undefined;
       section.hidden = true;

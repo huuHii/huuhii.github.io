@@ -30,6 +30,12 @@
     image.src = src;
     return image;
   }
+  function faceTint(slot) {
+    const { hue, saturation, brightness = 1 } = buttonPaint(ThemeManager.current, slot);
+    if (hue === undefined) return '';
+    return hue === null ? 'grayscale(1)' : `hue-rotate(${hue}deg) saturate(${saturation})` +
+      (brightness === 1 ? '' : ` brightness(${brightness})`);
+  }
   function mountFace(button, direction, layout, signal) {
     const letter = config.gamepadOrders[layout] ? { left: 'o', right: 'x' }[direction] : null;
     const round = layout === 'ROUND' || Boolean(letter);
@@ -44,11 +50,7 @@
     art.classList.toggle('is-mirrored', mirrored);
     art.setAttribute('aria-hidden', 'true');
     function updateFaceTheme() {
-      const { deviceHue } = ThemeManager.current;
-      const hue = deviceHue ?? config.buttonHue[button.dataset.color];
-      const tint = deviceHue === null ? 'grayscale(1)'
-        : `hue-rotate(${hue}deg) saturate(${config.buttonSaturation[button.dataset.color]})`;
-      art.style.setProperty('--arrow-face-color', tint);
+      art.style.setProperty('--arrow-face-color', faceTint(button.dataset.color));
     }
     updateFaceTheme();
     document.addEventListener('game-theme-change', updateFaceTheme, { signal });
@@ -126,13 +128,17 @@
     for (const name of ['pressed', 'lit', 'lit-pressed']) sprite(`${base}-${name}.webp`);
     button.append(image);
     return (lit, pressed) => {
+      // Start from the same artwork so the original colors cannot affect a uniform tint.
+      const tint = faceTint();
+      const source = tint ? 'assets/red' : base;
+      image.style.setProperty('--legacy-button-color', tint);
       const name = lit ? (pressed ? 'lit-pressed' : 'lit') : (pressed ? 'pressed' : 'default');
       image.classList.toggle('legacy-button-lit', lit);
       if (!GRAPHICS_CONFIG.glowFor('buttons')) {
         const face = pressed ? "pressed" : "default";
-        image.style.mask = lit ? `url(${base}-${face}.webp) center / contain no-repeat` : "none";
+        image.style.mask = lit ? `url(${source}-${face}.webp) center / contain no-repeat` : "none";
       } else image.style.mask = "none";
-      image.src = `${base}-${name}.webp`;
+      image.src = `${source}-${name}.webp`;
     };
   }
   function render(state) {
@@ -184,17 +190,17 @@
     pad.style.setProperty('--arrow-press-distance', `${config.pressDistancePercent}%`);
     pad.style.setProperty('--arrow-press-duration', `${config.pressMs}ms`);
     pad.style.setProperty('--arrow-release-duration', `${config.releaseMs}ms`);
-    pad.style.setProperty('--arrow-frame-brightness', config.frameBrightness);
     // Sepia gives the grayscale art a warm base hue to rotate from.
     function updateFrameTheme(theme = ThemeManager.current) {
-      const { buttonFrameHue = theme.deviceHue } = theme;
-      const tint = buttonFrameHue == null ? '' : `sepia(1) saturate(${config.frameSaturation}) hue-rotate(${buttonFrameHue - 45}deg)`;
+      const { buttonFrameHue = theme.deviceHue, buttonFrameSaturation = config.frameSaturation } = theme;
+      pad.style.setProperty('--arrow-frame-brightness', theme.buttonFrameBrightness ?? config.frameBrightness);
+      const tint = buttonFrameHue == null ? '' : `sepia(1) saturate(${buttonFrameSaturation}) hue-rotate(${buttonFrameHue - 45}deg)`;
       pad.style.setProperty('--arrow-frame-tint', tint);
     }
     updateFrameTheme();
     document.addEventListener('game-theme-change', event => updateFrameTheme(event.detail.theme));
   }
-  if (!arrows) document.addEventListener('glow-change', () => {
+  if (!arrows) for (const event of ['glow-change', 'game-theme-change']) document.addEventListener(event, () => {
     for (const state of states.values()) {
       state.renderedLit = undefined;
       render(state);
@@ -271,6 +277,7 @@
   let colors = config.order.map(slot => arrows ? arrowColors[slot] : slot);
   window.GameButtons = {
     get colorsInOrder() { return [...colors]; },
+    label(color) { return states.get(color)?.button.getAttribute('aria-label'); },
     get isGamepad() { return document.documentElement.hasAttribute('data-gamepad'); },
     get gamepadOrder() { return this.isGamepad ? config.gamepadOrders[document.documentElement.dataset.buttonLayout] : null; },
     actionColor(color) { return this.isGamepad ? config.gamepadActions[color] : color; },

@@ -1,4 +1,8 @@
 const PLATFORMER_SETTINGS = {
+  milestone: {
+    approachMs: 4400,
+    resultPassMs: 2800
+  },
   // Use any combination of run, jump, roll. An empty list disables that effect.
   // Reference pixels at 212px display height. Lifetime in seconds, speed in
   // pixels/s, gravity in pixels/s². Rate is particles/s at onset and at the cap.

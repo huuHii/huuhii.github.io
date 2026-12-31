@@ -12,6 +12,7 @@
   const footer = hud.querySelector('.screen-bottom-row');
   const lobbyControls = hud.querySelector('.lobby-controls');
   const lobbyBottom = lobbyControls.querySelector('.lobby-bottom');
+  lobbyBottom.classList.add('lobby-actions');
   const runBar = hud.querySelector('.run-bar');
   const announcement = document.querySelector('.menu-announcement');
   const practiceSpeeds = PRACTICE_MENU.startingSpeeds;
@@ -25,15 +26,21 @@
   const panels = new Map();
   let view = 'home';
   let profileMode = false;
-  let browsedProfileId;
+  let profileChoices, profileOptions, profileIndex;
   let nameEdit;
   let pendingNameEdit;
   let lockedUntil = 0;
   let settingsIndex = 0;
   let settingsTop = 0;
   const modeOptions = SETTINGS_MENU.rows.find(row => row.id === 'gameMode').options;
+  // Keep the stored mode ID stable for existing preferences and leaderboards.
+  const modeName = mode => mode === 'SPRINT' ? 'CLASSIC' : mode === 'REACTION' ? 'SPRINT' : mode;
   const livesSetting = mode => SETTINGS_MENU.rows.find(row => row.label === 'LIVES' && row.mode === mode);
   const scoreBoards = modeOptions.flatMap(mode => {
+    if (mode === 'REACTION') {
+      return SETTINGS_MENU.rows.find(row => row.id === 'sprintDistance').options
+        .map(distance => ({ mode, lives: 0, pace: Number(distance) }));
+    }
     const lives = livesSetting(mode)?.options.map(Number) ?? [0];
     const paces = paceMenus[mode]?.paces ?? [{}];
     return paces.flatMap(({ id: pace }) => lives.map(count => ({ mode, lives: count, pace })));
@@ -44,8 +51,6 @@
     }
   }
   let scoreBoardIndex = 0;
-  let scoresViewport;
-  let refreshScoreControls;
   let themeIndex = Math.max(0, ThemeManager.themes.findIndex(theme => theme.id === ThemeManager.current.id));
   let settingsListObserver, settingsPitch, settingsScrollFrame;
 
@@ -103,13 +108,11 @@
   const settingsSelections = new Map();
   const buttonLayout = SETTINGS_MENU.rows.find(row => row.id === 'buttonLayout');
   const buttonColours = SETTINGS_MENU.rows.find(row => row.id === 'buttonColours');
-  let homeActions;
   let directionsFirst = false;
   function applyButtons() {
     const layout = settingsValue(buttonLayout);
     GameButtons.setLayout(layout, settingsValue(buttonColours));
     directionsFirst = GameButtons.gamepadOrder?.[2] === 'left';
-    if (homeActions) setEdgeItems(lobbyBottom, homeActions, LOBBY_UI.bottom);
   }
   const dimLights = SETTINGS_MENU.rows.find(row => row.id === 'dimLights');
   let practiceIndex;
@@ -212,6 +215,60 @@
     shell.append(icon(`led-arrow led-arrow-${direction}`));
     return shell;
   }
+  // Trace each binary PNG once. SVG snaps the edges to the display pixel grid
+  // even when the responsive HUD gives the icon a fractional size.
+  const symbolArt = new Map();
+  async function traceSymbol(src) {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const { naturalWidth: width, naturalHeight: height } = image;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    let path = '';
+    for (let y = 0; y < height; y++) {
+      let start = -1;
+      for (let x = 0; x <= width; x++) {
+        if (x < width && pixels[(y * width + x) * 4 + 3] >= 128) {
+          if (start < 0) start = x;
+        } else if (start >= 0) {
+          path += `M${start} ${y}H${x}v1H${start}Z`;
+          start = -1;
+        }
+      }
+    }
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    const shape = document.createElementNS(svg.namespaceURI, 'path');
+    shape.setAttribute('d', path);
+    svg.append(shape);
+    return svg;
+  }
+  function menuSymbol(asset) {
+    const node = icon('lobby-symbol');
+    const src = `assets/ui/${asset}.png`;
+    node.style.setProperty('--symbol', `url("${src}")`);
+    // Keep the PNG mask when local file permissions prevent canvas reads.
+    if (!symbolArt.has(src)) symbolArt.set(src, traceSymbol(src).catch(() => null));
+    symbolArt.get(src).then(svg => {
+      if (svg) node.append(svg.cloneNode(true));
+    });
+    return node;
+  }
+  function iconHint(direction, label, asset) {
+    const node = element('span', 'camera-hint corner-icon');
+    const ring = element('span', 'camera-arrow');
+    ring.dataset.arrow = direction;
+    ring.append(menuSymbol(asset));
+    const words = element('span', 'camera-hint-label', label);
+    node.append(...(direction === 'right' ? [words, ring] : [ring, words]));
+    return node;
+  }
+  const homeHint = direction => iconHint(direction, 'MENU', 'home-icon1');
   function hint(direction, label, right = direction === 'right') {
     const node = element('span', 'camera-hint');
     const words = element('span', 'camera-hint-label', label);
@@ -269,15 +326,24 @@
           }
           return widths.reduce((total, item) => total + item, gaps) <= width;
         }
-        if (fits(1)) continue;
-        let low = 0;
-        let high = 1;
-        for (let step = 0; step < 9; step++) {
-          const scale = (low + high) / 2;
-          if (fits(scale)) low = scale;
-          else high = scale;
+        if (!fits(1)) {
+          let low = 0;
+          let high = 1;
+          for (let step = 0; step < 9; step++) {
+            const scale = (low + high) / 2;
+            if (fits(scale)) low = scale;
+            else high = scale;
+          }
+          row.style.setProperty('--edge-font-scale', low);
         }
-        row.style.setProperty('--edge-font-scale', low);
+        if (row === lobbyBottom) {
+          // Measure the spread layout independently of the current animation.
+          const positions = items.map(item => item.offsetLeft);
+          items.forEach((item, index) => {
+            item.style.setProperty('--packed-x', `${-positions[index]}px`);
+          });
+          row.setAttribute('data-fitted', '');
+        }
       }
     });
   }
@@ -287,11 +353,11 @@
   function setEdgeItems(row, items, { edgeLayout, edgeItemGap = LOBBY_UI.edgeItemGap } = {}) {
     row.classList.add('menu-edge-row');
     row.style.setProperty('--edge-item-gap', `${edgeItemGap}%`);
-    if (directionsFirst && items.length > 1) {
-      // Keep paired prompts (Browse, Adjust, Board) together as one item.
+    if (row !== lobbyBottom && directionsFirst && items.length > 1) {
+      // Keep paired prompts (Browse, Adjust) together as one item.
       const vertical = items.filter(item => item.querySelector('[data-arrow="down"], [data-arrow="up"]'));
       const letters = items.filter(item => item.querySelector('[data-arrow="left"], [data-arrow="right"]'));
-      if (letters.length && vertical.length + letters.length === items.length) {
+      if (letters.length && vertical.length && vertical.length + letters.length === items.length) {
         if (GameButtons.gamepadOrder[0] === 'up') vertical.reverse();
         items = [...vertical, ...letters];
         if (items.length < 4) edgeLayout = letters.length === 2 ? 'pair-right' : 'pair-left';
@@ -379,11 +445,15 @@
   const date = new Intl.DateTimeFormat('en-GB', HIGHSCORES_MENU.dateFormat);
   const counter = (index, total) => `${String(index + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
 
+  function settingsLabel(setting) {
+    const value = settingsValue(setting);
+    return setting.id === 'gameMode' ? modeName(value) : value;
+  }
   function settingsValue(setting) {
     if (setting.type === 'placeholder') return '—';
     if (setting.type === 'toggle') return (settingsSelections.get(setting) ?? setting.defaultOn) ? 'ON' : 'OFF';
     if (setting.type === 'choice') return setting.options[settingsSelections.get(setting) ?? 0];
-    if (setting.type === 'level') return settingsSelections.get(setting) ?? setting.max;
+    if (setting.type === 'level') return settingsSelections.get(setting) ?? setting.defaultValue ?? setting.max;
     if (setting.type === 'confirm') return settingsConfirmed ? setting.confirmed : 'HOLD TO CONFIRM';
     if (setting.type === 'rename') return 'PRESS TO RENAME';
     return GameAudio.getVolume(setting.channel) || 'OFF';
@@ -433,10 +503,19 @@
         description.append(track);
         label.append(description);
       }
-      const value = settingsValue(setting);
+      const value = settingsLabel(setting);
+      const adjustable = !['rename', 'confirm', 'placeholder'].includes(setting.type);
+      const valueArrow = (direction, position) => {
+        const node = element('span', `settings-value-arrow settings-value-arrow-${position}`);
+        node.dataset.settingAdjust = direction;
+        return node;
+      };
+      if (selected && adjustable) row.append(valueArrow('left', 'start'), valueArrow('right', 'end'));
       if (setting.type === 'rename' && selected && nameEdit?.kind === 'rename') {
         row.append(nameEdit.input);
       } else if (setting.type !== 'rename' && setting.type !== 'confirm') {
+        const valueGroup = element('span', 'settings-value-group');
+        if (selected && adjustable) valueGroup.append(valueArrow('left', 'value'));
         const meterMax = setting.channel ? GAME_AUDIO.maxVolume : setting.max;
         if (meterMax) {
           const meter = element('span', 'settings-meter');
@@ -444,13 +523,14 @@
           for (let i = 0; i < meterMax; i++) {
             meter.append(element('span', i < value ? 'is-filled' : ''));
           }
-          row.append(meter);
+          valueGroup.append(meter);
         }
-        row.append(element('span', 'camera-row-value', value));
+        valueGroup.append(element('span', 'camera-row-value', value));
+        row.append(valueGroup);
       }
       list.append(row);
     });
-    const vertical = verticalHint(settingsIndex === 0 ? 'NAVIGATE/RETURN' : 'NAVIGATE');
+    const vertical = verticalHint(settingsIndex === 0 ? 'NAVIGATE/MENU' : 'NAVIGATE');
     const hints = [vertical];
     const selectedType = rows[settingsIndex].type;
     if (nameEdit?.kind === 'rename') {
@@ -482,7 +562,7 @@
   }
 
   const customizeCoins = () => {
-    const balance = number.format(GameRecords.coins);
+    const balance = formatCoins(GameRecords.coins);
     const wrap = element('span', 'customize-coins');
     wrap.setAttribute('aria-label', `Coins ${balance}`);
     wrap.append(icon('hud-coin'), element('span', '', balance));
@@ -503,42 +583,61 @@
     }
   }
 
+  let revealQueue = [];
+  const availableRunner = id => id === CHARACTERS_MENU.defaultId || GameRecords.discoveredRunner(id);
+  const canBuy = id => availableRunner(id) && !ownsRunner(id);
+
+  function runnerLabel(runner) {
+    return availableRunner(runner.id) ? runner.name : '?';
+  }
+
+  function runnerDescription(runner) {
+    if (availableRunner(runner.id)) return runner.description || '';
+    const { taps, rarity } = runner.milestone;
+    return rarity === 'rare' ? `Sometimes spotted at ${taps} taps.` : `Reach ${taps} taps to unlock.`;
+  }
+
   function drawCharacters() {
     const runner = runners[runnerIndex];
+    const target = panels.get('characters');
     const content = element('div', 'customize-content customize-runner-content');
     const details = element('div', 'customize-details');
+    if (revealQueue.length) {
+      content.append(details);
+      target.replaceChildren(content);
+      return;
+    }
     details.append(
-      element('h2', 'customize-name', runner.name),
-      element('p', 'customize-description', runner.description || ''));
+      element('h2', 'customize-name', runnerLabel(runner)),
+      element('p', 'customize-description', runnerDescription(runner)));
     content.append(customizeCoins(), details);
     addCarouselArrows(content);
-    const owned = ownsRunner(runner.id);
-    const amount = number.format(runner.price || 0);
-    if (!owned) appendPrice(details, amount, runner.price === 0);
     const nav = element('div', 'camera-panel-nav customize-nav runner-customize-nav');
-    const themeHint = hint('left', 'THEME', false);
-    setEdgeItems(nav, [themeHint, browseHint(),
-      hint('right', owned ? 'RETURN' : runner.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY (${amount})`, !directionsFirst)]);
-    const target = panels.get('characters');
+    const themeHint = iconHint('left', 'THEME', 'gamepad-icon');
+    const amount = formatCoins(runner.price);
+    const buy = canBuy(runner.id);
+    if (buy) appendPrice(details, amount, false);
+    setEdgeItems(nav, [themeHint, buy
+      ? hint('right', runner.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY (${amount})`, !directionsFirst)
+      : homeHint('right')]);
     target.replaceChildren(content, nav);
-    target.dataset.runnerLocked = String(!owned);
+    target.dataset.runnerLocked = String(!availableRunner(runner.id));
   }
 
   const themes = ThemeManager.themes;
   const themePitch = .29;
   const themeTop = parseFloat(CUSTOMIZE_CONFIG.themes.detailsTop) / 100;
   const inThemeRow = y => y >= themeTop + .01 && y <= themeTop + .40;
-  const themeNames = themes.map(theme => {
-    const node = element('span', 'theme-option', theme.name);
+  const themeNames = themes.map(makeNameOption);
+  function makeNameOption({ name }) {
+    const node = element('span', 'theme-option', name);
     // Reserve room for both neighbors even for the longest names.
-    node.style.fontSize = `min(1em, ${52 / theme.name.length}cqw)`;
+    node.style.fontSize = `min(1em, ${52 / name.length}cqw)`;
     return node;
-  });
-  function positionThemeNames(position) {
-    const center = Math.round(position);
-    themeNames.forEach((node, index) => {
-      const offset = index - center;
-      const distance = offset - Math.round(offset / themes.length) * themes.length + center - position;
+  }
+  function positionNames(nodes, position, selected) {
+    nodes.forEach((node, index) => {
+      const distance = index - position;
       const depth = Math.abs(distance);
       node.hidden = depth >= 2.5;
       if (node.hidden) return;
@@ -551,7 +650,7 @@
       node.style.transform = `translate(-50%, -50%) scale(${scale})`;
       node.style.opacity = Math.min(.62 + .38 * front, (2.5 - depth) * .64);
       node.style.zIndex = Math.round(100 * (1 + front));
-      node.setAttribute('aria-hidden', String(index !== themeIndex));
+      node.setAttribute('aria-hidden', String(index !== selected));
     });
   }
 
@@ -561,35 +660,46 @@
     const details = element('div', 'customize-details');
     const names = element('h2', 'customize-name theme-names');
     names.append(...themeNames);
-    positionThemeNames(carouselPosition);
+    positionNames(themeNames, carouselPosition, themeIndex);
     details.append(names);
     addCarouselArrows(content);
     content.append(customizeCoins(), details);
     const owned = ThemeManager.owns(theme);
-    const amount = number.format(theme.price);
+    const amount = formatCoins(theme.price);
     if (!owned) appendPrice(details, amount, theme.price === 0);
     const nav = element('div', 'camera-panel-nav customize-nav theme-customize-nav');
-    setEdgeItems(nav, [hint('left', 'RETURN'), browseHint(),
-      hint('right', owned ? 'RUNNER' : theme.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY (${amount})`, !directionsFirst)]);
+    setEdgeItems(nav, [homeHint('left'),
+      owned ? iconHint('right', 'RUNNER', 'snail-icon') :
+        hint('right', theme.price > GameRecords.coins ? 'NOT ENOUGH COINS' : `BUY (${amount})`, !directionsFirst)]);
     const target = panels.get('themes');
     target.removeAttribute('data-spinning');
     target.replaceChildren(content, nav);
     target.dataset.themeId = theme.id;
+    target.dataset.themeLocked = String(!owned);
   }
 
   let carouselPosition = runnerIndex;
-  let carouselFrame, carouselGoal, draggingTheme = false;
+  let carouselFrame, carouselGoal, draggingNames = false;
+  function clampCarousel(position) {
+    const count = profileMode ? profileChoices.length : view === 'themes' ? themes.length : runners.length;
+    return Math.max(0, Math.min(count - 1, position));
+  }
   function moveCarousel(position, ticks = false) {
-    carouselPosition = position;
-    if (view === 'themes') {
-      const next = (Math.round(position) % themes.length + themes.length) % themes.length;
-      if (ticks && next !== themeIndex) GameAudio.menuEffect('tick');
-      themeIndex = next;
-      positionThemeNames(position);
+    carouselPosition = clampCarousel(position);
+    const next = Math.round(carouselPosition);
+    if (profileMode) {
+      if (ticks && next !== profileIndex) GameAudio.menuEffect('tick');
+      profileIndex = next;
+      positionNames(profileOptions, carouselPosition, profileIndex);
       return;
     }
-    const next = ((Math.round(position) % runners.length) + runners.length) % runners.length;
-    Platformer.movePreview(position, next);
+    if (view === 'themes') {
+      if (ticks && next !== themeIndex) GameAudio.menuEffect('tick');
+      themeIndex = next;
+      positionNames(themeNames, carouselPosition, themeIndex);
+      return;
+    }
+    Platformer.movePreview(carouselPosition, next);
     if (next === runnerIndex) return;
     if (ticks) GameAudio.menuEffect('tick');
     runnerIndex = next;
@@ -603,7 +713,9 @@
   }
 
   function settleCarousel(goal, duration = CHARACTERS_MENU.carousel.durationMs, ticks = true) {
+    goal = clampCarousel(goal);
     const from = stopCarousel();
+    if (goal === from) duration = 0;
     if (view === 'themes') panels.get('themes').setAttribute('data-spinning', '');
     const started = performance.now();
     carouselGoal = goal;
@@ -613,7 +725,8 @@
       if (t < 1) carouselFrame = requestAnimationFrame(frame);
       else {
         carouselGoal = undefined;
-        if (view === 'themes') {
+        if (profileMode) announcement.textContent = profileChoices[profileIndex].name;
+        else if (view === 'themes') {
           const theme = themes[themeIndex];
           if (theme !== ThemeManager.current) {
             ThemeManager.select(theme.id);
@@ -621,23 +734,75 @@
           }
           drawThemes();
           announcement.textContent = theme.name;
-        } else announcement.textContent = runners[runnerIndex].name;
+        } else if (!revealQueue.length) announcement.textContent = runnerLabel(runners[runnerIndex]);
       }
     }
     frame();
+  }
+
+  function animateReveal(duration, draw) {
+    return new Promise(resolve => {
+      const start = performance.now();
+      function frame(now) {
+        const progress = MenuCamera.reducedMotion ? 1 : Math.min(1, Math.max(0, now - start) / duration);
+        draw(progress);
+        if (progress === 1) resolve();
+        else requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  async function playReveals() {
+    const panel = panels.get('characters');
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const reduced = MenuCamera.reducedMotion;
+    for (const id of revealQueue) {
+      const index = runners.findIndex(r => r.id === id);
+      if (runnerIndex !== index) {
+        await animateReveal(640, t => Platformer.slideReveal(runnerIndex, index, (1 - Math.cos(Math.PI * t)) / 2));
+        moveCarousel(index);
+        Platformer.revealPreview(0, true);
+      }
+      await wait(420);
+      const runner = runners[index];
+      const details = panel.querySelector('.customize-details');
+      const title = runner.name + ' unlocked';
+      announcement.textContent = title;
+      details.append(element('h2', 'customize-name', title),
+        element('p', 'customize-description', 'Now available for coins.'));
+      details.firstChild.style.fontSize = 'min(var(--customize-name-size), 6.5cqw)';
+      if (!reduced) details.animate([{ opacity: 0, transform: 'translateY(25%)' },
+        { opacity: 1, transform: 'translateY(0)' }], { duration: 350, easing: 'ease-out' });
+      GameAudio.effect('unlockHighscore');
+      await animateReveal(650, progress => Platformer.revealPreview(progress, true));
+      await wait(reduced ? 1650 : 1350);
+      details.replaceChildren();
+    }
+    Platformer.revealPreview(0, false);
+    revealQueue = [];
+    drawCharacters();
+    if (!reduced) panel.animate([{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }],
+      { duration: 380, easing: 'ease-out' });
   }
 
   function stepCarousel(step, ticks = true) {
     settleCarousel((carouselGoal ?? Math.round(carouselPosition)) + step, CHARACTERS_MENU.carousel.durationMs, ticks);
   }
 
+  function carouselStep(direction) {
+    const upFirst = GameButtons.gamepadOrder?.[0] === 'up';
+    return (direction === 'up') !== upFirst ? 1 : -1;
+  }
+
   function drawHighscores() {
     const { mode, lives, pace } = scoreBoards[scoreBoardIndex];
+    const sprint = mode === 'REACTION';
     const entries = GameRecords.leaderboard(mode, lives, pace);
     const players = new Set(entries.filter(entry => entry.profile).map(entry => entry.profileId ?? entry.profile));
     const ranking = players.size > 1 ? `TOP ${players.size}` : HIGHSCORES_MENU.title;
     const title = element('span', 'scores-heading');
-    title.append(mode, `: ${ranking}`);
+    title.append(modeName(mode), `: ${ranking}`);
     const subtitle = element('p', 'scores-subtitle');
     const paceTitle = boardPaceTitle(mode, pace);
     if (paceTitle) subtitle.append(paceTitle, lives ? ' · ' : '');
@@ -646,15 +811,15 @@
     const content = element('div', 'scores-viewport');
     content.tabIndex = 0;
     content.setAttribute('aria-label', 'Scrollable highscores');
-    scoresViewport = content;
-    scoreScrollTarget = undefined;
+    let scoreScrollTarget;
     if (!entries.length) {
       content.append(element('p', 'records-empty', 'NO RUNS ON RECORD'));
     } else {
       const table = element('table', 'scores-table');
+      table.classList.toggle('sprint-times', sprint);
       table.setAttribute('aria-label', 'Local highscore entries');
       const columns = table.createTHead().insertRow();
-      for (const label of ['#', 'PROFILE', 'SCORE', 'DATE']) {
+      for (const label of ['#', 'PROFILE', sprint ? 'TIME' : 'SCORE', 'DATE']) {
         const heading = element('th', '', label);
         heading.scope = 'col';
         columns.append(heading);
@@ -672,27 +837,26 @@
           player.append(marker);
         }
         player.append(name);
-        row.append(element('td', '', index + 1), player, element('td', '', number.format(entry.score)),
+        row.append(element('td', '', index + 1), player, element('td', '', sprint ? formatSprintTime(entry.timeMs) : number.format(entry.score)),
           element('td', '', entry.date ? date.format(new Date(entry.date)) : '—'));
       });
       content.append(table);
     }
-    const down = hint('down', 'RETURN');
-    const up = hint('up', 'STATS');
-    const board = element('span', 'camera-hint');
-    board.append(actionButton(arrow('left'), () => changeScoreBoard(-1), 'Previous scoreboard'),
-      element('span', '', 'BOARD'), actionButton(arrow('right'), () => changeScoreBoard(1), 'Next scoreboard'));
-    drawPanel('highscores', { title, subtitle }, content, [
-      actionButton(down, () => navigateScores('down')), board, actionButton(up, () => navigateScores('up'))
-    ]);
-    refreshScoreControls = () => {
-      down.querySelector('.camera-hint-label').textContent = canScrollScores('down') ? 'SCROLL' : 'RETURN';
-      up.querySelector('.camera-hint-label').textContent = canScrollScores('up') ? 'SCROLL' : 'STATS';
-      scheduleEdgeFit();
-    };
+    const stats = actionButton(iconHint('up', 'STATS', 'stats-icon'), () => screenNavigate('up'));
+    const upFirst = GameButtons.gamepadOrder?.[0] === 'up';
+    const home = actionButton(homeHint(upFirst ? 'right' : 'down'), () => screenNavigate('down'));
+    drawPanel('highscores', { title, subtitle, edgeLayout: 'start' }, content,
+      upFirst ? [stats, home] : [home, stats]);
+    // Center the best matching score in the rows below the sticky header.
+    const active = content.querySelector('.scores-active-profile');
+    if (active && content.scrollHeight > content.clientHeight) {
+      const header = content.querySelector('thead').offsetHeight;
+      const center = active.getBoundingClientRect().top - content.getBoundingClientRect().top + active.offsetHeight / 2;
+      content.scrollTop = center - (content.clientHeight + header) / 2;
+      scoreScrollTarget = content.scrollTop;
+    }
     let row = 0;
     content.addEventListener('scroll', () => {
-      refreshScoreControls();
       const height = content.querySelector('tbody tr')?.offsetHeight;
       if (!height) return;
       const next = Math.round(content.scrollTop / height);
@@ -700,37 +864,18 @@
       scoreScrollTarget = undefined;
       row = next;
     });
-    scoresObserver.disconnect();
-    scoresObserver.observe(content);
-    if (content.firstElementChild) scoresObserver.observe(content.firstElementChild);
-    refreshScoreControls();
-  }
-  const scoresObserver = new ResizeObserver(() => refreshScoreControls());
-  function canScrollScores(direction) {
-    const { scrollTop, scrollHeight, clientHeight } = scoresViewport;
-    return direction === 'up' ? scrollTop > 1 : scrollTop + clientHeight + 1 < scrollHeight;
-  }
-  let scoreScrollTarget;
-  function navigateScores(direction, navigateTo = go) {
-    if (view !== 'highscores' || blocksInput()) return;
-    if (canScrollScores(direction)) {
-      const step = scoresViewport.querySelector('tbody tr')?.offsetHeight ?? scoresViewport.clientHeight;
-      scoresViewport.scrollTop += direction === 'down' ? step : -step;
-      scoreScrollTarget = scoresViewport.scrollTop;
-    } else {
-      navigateTo(direction === 'down' ? 'home' : 'statistics');
-    }
   }
   function changeScoreBoard(step) {
     if (view !== 'highscores' || blocksInput()) return;
     scoreBoardIndex = (scoreBoardIndex + step + scoreBoards.length) % scoreBoards.length;
     drawHighscores();
     const { mode, lives, pace } = scoreBoards[scoreBoardIndex];
-    announcement.textContent = [mode, boardPaceTitle(mode, pace), lives && livesLabel(lives).textContent]
+    announcement.textContent = [modeName(mode), boardPaceTitle(mode, pace), lives && livesLabel(lives).textContent]
       .filter(Boolean).join(', ');
   }
 
   function boardPaceTitle(mode, pace) {
+    if (mode === 'REACTION') return pace + ' TAPS';
     return pace === 'legacy' ? 'LEGACY RECORDS' : paceMenus[mode]?.paces.find(option => option.id === pace)?.title;
   }
 
@@ -745,12 +890,20 @@
     for (const { label, key, format } of STATISTICS_MENU.rows) {
       const value = stats[key];
       const card = element('div', 'camera-stat');
-      card.append(element('dt', '', label), element('dd', '',
-        format === 'time' ? duration(value) : format === 'average' ? average.format(value) : number.format(value)
-      ));
+      const amount = element('dd', '',
+        format === 'time' ? duration(value) : format === 'average' ? average.format(value)
+          : format === 'coins' ? formatCoins(value) : number.format(value)
+      );
+      if (format === 'coins') {
+        amount.classList.add('camera-stat-coins');
+        amount.prepend(icon('hud-coin'));
+      }
+      card.append(element('dt', '', label), amount);
       list.append(card);
     }
-    drawPanel('statistics', STATISTICS_MENU, list, [hint('left', 'RETURN'), hint('down', 'HIGHSCORES')]);
+    const scores = iconHint('down', 'HIGHSCORES', 'podium-icon');
+    const menu = homeHint('right');
+    drawPanel('statistics', STATISTICS_MENU, list, [scores, menu]);
   }
 
   function selectedPace(mode) {
@@ -783,25 +936,21 @@
 
   let lobbyHighscoreLabel;
   const profileActions = element('div', 'lobby-row lobby-bottom profile-actions');
-  const profileEditor = element('div', 'screen-message profile-editor');
-  profileEditor.dataset.typography = 'lobby-mode-title';
-  profileActions.hidden = profileEditor.hidden = true;
+  const profileCarousel = element('div', 'customize-content customize-theme-content profile-carousel');
+  const profileNames = element('h2', 'customize-name theme-names');
+  profileNames.style.top = CUSTOMIZE_CONFIG.themes.detailsTop;
+  profileNames.style.setProperty('--customize-name-size', CUSTOMIZE_CONFIG.themes.nameSize);
+  profileCarousel.append(profileNames);
+  addCarouselArrows(profileCarousel);
+  const profileEditor = element('div', 'profile-editor');
+  const profileLabel = element('label', '', 'NEW PROFILE');
+  profileLabel.htmlFor = 'new-profile-name';
+  profileEditor.append(profileLabel);
+  profileActions.hidden = profileEditor.hidden = profileCarousel.hidden = true;
   lobbyControls.append(profileActions);
-  lobbyControls.before(profileEditor);
-
+  hud.append(profileCarousel, profileEditor);
   function canEditMenu() {
     return !blocksInput() && GameSession.phase === 'idle';
-  }
-  function browseProfile(step) {
-    const profiles = GameRecords.profiles;
-    const index = profiles.findIndex(profile => profile.id === browsedProfileId);
-    browsedProfileId = profiles[(index + step + profiles.length) % profiles.length].id;
-    drawProfileName();
-  }
-  function drawProfileName() {
-    const profile = GameRecords.profiles.find(profile => profile.id === browsedProfileId);
-    ScreenText.show(profile.name, 'static', { variant: 'lobby-mode-title' });
-    announcement.textContent = profile.name;
   }
   const selectProfileButton = actionButton(hint('right', 'SELECT'), selectBrowsedProfile);
   const createProfileButton = actionButton(hint('left', 'CREATE'), () => {
@@ -810,17 +959,23 @@
   function showProfileBrowser() {
     const profileBrowse = browseHint(direction =>
       actionButton(arrow(direction), () => {
-        if (canEditMenu()) browseProfile(direction === 'down' ? 1 : -1);
+        if (canEditMenu() && !draggingNames) stepCarousel(carouselStep(direction), false);
       }, `Browse profiles ${direction}`));
     setEdgeItems(profileActions, [createProfileButton, profileBrowse, selectProfileButton]);
-    drawProfileName();
+    profileCarousel.hidden = false;
+    moveCarousel(profileIndex);
+    announcement.textContent = profileChoices[profileIndex].name;
   }
   function openProfiles() {
     if (view !== 'home' || !canEditMenu() || nameEdit) return;
     if (profileMode) return closeProfiles();
     cancelHold();
     profileMode = true;
-    browsedProfileId = GameRecords.activeProfileId;
+    ScreenText.clear();
+    profileChoices = GameRecords.profiles;
+    profileIndex = profileChoices.findIndex(profile => profile.id === GameRecords.activeProfileId);
+    profileOptions = profileChoices.map(makeNameOption);
+    profileNames.replaceChildren(...profileOptions);
     delete document.documentElement.dataset.piScreen;
     if (GameMenu.gameMode === 'PI CODE') GameButtons.setKeypad(false);
     lobbyBottom.hidden = true;
@@ -828,6 +983,9 @@
     showProfileBrowser();
   }
   function closeProfiles() {
+    stopCarousel();
+    draggingNames = false;
+    profileCarousel.hidden = true;
     profileMode = false;
     profileActions.hidden = true;
     lobbyBottom.hidden = false;
@@ -843,7 +1001,7 @@
     themeIndex = ThemeManager.themes.indexOf(ThemeManager.current);
     runnerIndex = profileRunnerIndex();
     GameAudio.loadProfile();
-    CrtEffect.configure({ enabled: displayPreference('crt', false), curvatureEnabled: displayPreference('curvature', false) });
+    CrtEffect.configure({ enabled: displayPreference('crt', true), curvatureEnabled: displayPreference('curvature', false) });
     const glow = SETTINGS_MENU.rows.find(row => row.id === 'glow');
     const enabled = settingsValue(glow) === 'ON';
     if (GRAPHICS_CONFIG.glowEnabled !== enabled) {
@@ -856,6 +1014,7 @@
   }
   function selectBrowsedProfile() {
     if (!canEditMenu()) return;
+    const browsedProfileId = profileChoices[profileIndex].id;
     const previousId = GameRecords.activeProfileId;
     if (!GameRecords.selectProfile(browsedProfileId)) {
       announcement.textContent = 'COULD NOT SELECT PROFILE';
@@ -888,7 +1047,10 @@
     input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
     nameEdit = { kind, input };
     if (kind === 'create') {
-      ScreenText.clear();
+      stopCarousel();
+      draggingNames = false;
+      profileCarousel.hidden = true;
+      input.id = profileLabel.htmlFor;
       profileEditor.hidden = false;
       profileEditor.append(input);
       setEdgeItems(profileActions, [actionButton(hint('left', 'CANCEL'), cancelNameEdit),
@@ -939,11 +1101,18 @@
       const { offset, fontSize, items } = LOBBY_UI[side];
       row.style.setProperty('--lobby-row-offset', offset);
       if (fontSize) row.style.setProperty('--edge-font-size', fontSize);
-      const actions = items.map(({ id, label }) => {
+      const actions = items.map(({ id, label, icon: asset }) => {
         const node = id === 'profile' ? actionButton(element('span', 'camera-hint'), openProfiles) :
-          directions[id] ? hint(directions[id], label) : element('span', 'camera-hint');
+          element('span', 'camera-hint');
         node.classList.add(`lobby-item-${id}`);
-        if (id === 'highscore') {
+        if (asset) {
+          const ring = element('span', 'camera-arrow');
+          ring.dataset.arrow = directions[id];
+          ring.append(menuSymbol(`${asset}-icon`));
+          const reveal = element('span', 'lobby-reveal');
+          reveal.append(element('span', 'camera-hint-label', label));
+          node.append(ring, reveal);
+        } else if (id === 'highscore') {
           node.dataset.navigate = 'up';
           lobbyHighscoreLabel = element('span', '');
           node.append(icon('led-star'), lobbyHighscoreLabel);
@@ -952,8 +1121,8 @@
           const coinIcon = icon('hud-coin');
           coinIcon.setAttribute('role', 'img');
           coinIcon.setAttribute('aria-label', 'Coins');
-          node.append(coinIcon, element('span', 'lobby-coins-value', number.format(GameRecords.coins)));
-          node.setAttribute('aria-label', `Coins ${number.format(GameRecords.coins)}`);
+          node.append(coinIcon, element('span', 'lobby-coins-value', formatCoins(GameRecords.coins)));
+          node.setAttribute('aria-label', `Coins ${formatCoins(GameRecords.coins)}`);
         } else if (id === 'profile') {
           const profileIcon = element('span', 'lobby-profile-icon');
           profileIcon.setAttribute('aria-hidden', 'true');
@@ -962,21 +1131,52 @@
         }
         return node;
       });
-      if (row === lobbyBottom) homeActions = actions;
       setEdgeItems(row, actions, LOBBY_UI[side]);
     }
   }
   buildHomeOptions();
 
+  let collapseTimer;
+  function collapseActions() {
+    clearTimeout(collapseTimer);
+    lobbyBottom.removeAttribute('data-expanded');
+  }
+  function revealActions() {
+    clearTimeout(collapseTimer);
+    if (!lobbyBottom.hasAttribute('data-expanded')) {
+      lobbyBottom.setAttribute('data-animating', '');
+      lobbyBottom.setAttribute('data-expanded', '');
+    }
+    collapseTimer = setTimeout(collapseActions, 10000);
+  }
+  lobbyBottom.addEventListener('transitionend', event => {
+    if (event.propertyName !== 'transform' || !event.target.matches('.camera-hint')) return;
+    if (!lobbyBottom.hasAttribute('data-expanded')) lobbyBottom.removeAttribute('data-animating');
+  });
+  lobbyBottom.addEventListener('pointermove', event => {
+    if (event.pointerType === 'mouse' && !event.target.closest('.lobby-item-play')) revealActions();
+  });
+  lobbyBottom.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || event.target.closest('.lobby-item-play')) return;
+    // Keep the reveal tap out of the screen's navigation and practice gestures.
+    if (!lobbyBottom.hasAttribute('data-expanded') || !event.target.closest('.camera-hint')) {
+      event.stopPropagation();
+    }
+    revealActions();
+  });
+
   function drawHomeOptions() {
     if (lobbyHighscoreLabel) {
-      const best = number.format(GameRecords.highscore);
+      const time = GameRecords.sprintBest(GameMenu.sprintDistance);
+      const best = GameMenu.gameMode === 'REACTION'
+        ? (time == null ? '--:--' : formatSprintTime(time))
+        : number.format(GameRecords.highscore);
       if (lobbyHighscoreLabel.textContent !== best) {
         lobbyHighscoreLabel.textContent = best;
         lobbyHighscoreLabel.parentElement.setAttribute('aria-label', `Highscore ${best}`);
       }
     }
-    const coinBalance = number.format(GameRecords.coins);
+    const coinBalance = formatCoins(GameRecords.coins);
     const coinValue = lobbyControls.querySelector('.lobby-coins-value');
     if (coinValue) {
       coinValue.textContent = coinBalance;
@@ -989,7 +1189,10 @@
       profileValue.closest('button').setAttribute('aria-label', profileName);
     }
     const mode = lobbyControls.querySelector('.lobby-item-mode');
-    if (mode) mode.textContent = GameMenu.gameMode;
+    if (mode) {
+      mode.textContent = lobbyModeName();
+      if (GameMenu.gameMode === 'REACTION') mode.prepend(menuSymbol('sprint-icon'));
+    }
     delete footer.dataset.view;
     footer.hidden = true;
     lobbyControls.hidden = false;
@@ -997,6 +1200,8 @@
   }
 
   function prepareHome({ welcome = false } = {}) {
+    collapseActions();
+    lobbyBottom.removeAttribute('data-animating');
     runBar.hidden = true;
     if (welcome) {
       lobbyControls.hidden = true;
@@ -1026,29 +1231,44 @@
     }
     const steps = [modeTitle()];
     for (const prompt of [LOBBY_UI.pressToStart, LOBBY_UI.holdToPractice]) {
-      const text = GameButtons.isGamepad && Array.isArray(prompt.text)
-        ? prompt.text.map(part => part === LOBBY_RIGHT_ARROW ? 'X' : part) : prompt.text;
-      steps.push({ ...prompt, text, variant: 'lobby-press-play' });
+      steps.push({ ...prompt, variant: 'lobby-press-play' });
     }
     if (welcome) {
-      const text = GameRecords.hasCustomProfile
-        ? `${LOBBY_UI.welcome.text} BACK, ${GameRecords.profileName.toUpperCase()}`
-        : LOBBY_UI.welcome.text;
-      steps.unshift({ ...LOBBY_UI.welcome, text, variant: 'lobby-mode-title' });
+      steps.unshift({ ...LOBBY_UI.welcome, text: document.querySelector('#beeprunner-logo'), variant: 'logo' });
       ScreenText.playSequence(steps, { repeatFrom: 1, onLoopStart: drawHomeOptions });
     } else {
       ScreenText.playSequence(steps);
     }
   }
+  function lobbyModeName() {
+    return GameMenu.gameMode === 'REACTION' ? 'SPRINT ' + GameMenu.sprintDistance : modeName(GameMenu.gameMode);
+  }
   function modeTitle() {
     const lives = GameMenu.lives;
-    return { ...LOBBY_UI.modeTitle, text: GameMenu.gameMode, subtitle: lives ? livesLabel(lives) : undefined, variant: 'lobby-mode-title' };
+    return { ...LOBBY_UI.modeTitle, text: lobbyModeName(), subtitle: lives ? livesLabel(lives) : undefined, variant: 'lobby-mode-title' };
   }
 
   const draw = { home: prepareHome, settings: drawSettings, characters: drawCharacters, themes: drawThemes,
     highscores: drawHighscores, statistics: drawStatistics, practice: drawSpeedMenu };
+  document.addEventListener('coin-bonus', () => {
+    if (view === 'home' && !lobbyControls.hidden) drawHomeOptions();
+    else if (['characters', 'themes', 'statistics'].includes(view)) draw[view]();
+  });
+  document.addEventListener('reveal-shop', () => {
+    // Themes are already available to buy. Only runners require discovery.
+    GameRecords.discoverRunners(runners.map(runner => runner.id));
+    GameAudio.effect('unlockHighscore');
+    if (view === 'characters' && !revealQueue.length) {
+      previewRunners();
+      drawCharacters();
+    }
+  });
+  function previewRunners() {
+    Platformer.previewRunner(runners[runnerIndex], runners.map(option =>
+      !availableRunner(option.id) || revealQueue.includes(option.id)));
+  }
   function blocksInput() {
-    return startingUp || MenuCamera.moving || performance.now() < lockedUntil;
+    return revealQueue.length > 0 || startingUp || MenuCamera.moving || performance.now() < lockedUntil;
   }
   function enterHome(options) {
     Platformer.enterRunner(runners[runnerIndex], 'home');
@@ -1098,7 +1318,7 @@
     const side = Math.sign(MENU_TRANSITIONS.positions[target].x - MenuCamera.position.x);
     if (view === 'themes' && target !== 'themes') {
       stopCarousel();
-      draggingTheme = false;
+      draggingNames = false;
       if (!ThemeManager.owns(ThemeManager.current)) ThemeManager.loadProfile();
       themeIndex = ThemeManager.themes.indexOf(ThemeManager.current);
     }
@@ -1111,11 +1331,14 @@
       stopCarousel();
       moveCarousel(runnerIndex);
     }
+    if (target === 'home' && !ownsRunner(runners[runnerIndex].id)) runnerIndex = profileRunnerIndex();
     if (target === 'themes') carouselPosition = themeIndex;
     if (target === 'characters') {
       carouselPosition = runnerIndex;
-      Platformer.previewRunner(runners[runnerIndex]);
+      if (revealQueue.length) Platformer.hideRunner();
+      previewRunners();
     }
+    if (revealQueue.length) Platformer.revealPreview(0, true);
     if (target === 'practice') {
       Platformer.setPracticeTempo(previewBpm());
     } else if (view === 'practice') {
@@ -1124,7 +1347,7 @@
     delete document.documentElement.dataset.piScreen;
     if (target === 'highscores' && outgoing !== 'statistics') {
       scoreBoardIndex = Math.max(0, scoreBoards.findIndex(board => board.mode === GameMenu.gameMode &&
-        board.lives === GameMenu.lives && board.pace === selectedPace(GameMenu.gameMode)?.id));
+        board.lives === GameMenu.lives && board.pace === (board.mode === 'REACTION' ? GameMenu.sprintDistance : selectedPace(GameMenu.gameMode)?.id)));
     }
     selectPanel(outgoing, target);
     draw[target]();
@@ -1141,6 +1364,7 @@
       }
       else if (view === 'practice') Platformer.enterRunner(runners[runnerIndex], 'practice');
       else Platformer.hideRunner();
+      if (revealQueue.length) playReveals();
       announcement.textContent = view === 'home' ? 'RETURN' : panels.get(view).getAttribute('aria-label');
     }, (duration, progress) => screenSlides(outgoing, target, side, duration, progress));
   }
@@ -1237,7 +1461,7 @@
     if (profileMode) {
       if (direction === 'left') pendingNameEdit = { color, kind: 'create' };
       else if (direction === 'right') selectBrowsedProfile();
-      else browseProfile(direction === 'down' ? 1 : -1);
+      else if (!draggingNames) stepCarousel(carouselStep(direction), !color);
       return;
     }
     if (view === 'home' && direction === 'right' && GameMenu.gameMode === 'PI CODE') {
@@ -1326,33 +1550,30 @@
       }
       drawSettings();
       const setting = rows[settingsIndex];
-      announcement.textContent = `${setting.label}: ${settingsValue(setting)}`;
+      announcement.textContent = `${setting.label}: ${settingsLabel(setting)}`;
     } else if (view === 'characters') {
       if (direction === 'left') navigateTo('themes');
-      else if (direction === 'up' || direction === 'down') stepCarousel(direction === 'up' ? 1 : -1, !color);
+      else if (direction === 'up' || direction === 'down') stepCarousel(carouselStep(direction), !color);
       else if (direction === 'right') {
         const runner = runners[runnerIndex];
-        if (!ownsRunner(runner.id)) {
-          const cost = runner.price || 0;
-          if (GameRecords.coins < cost) {
-            announcement.textContent = 'NOT ENOUGH COINS';
-            return;
+        if (carouselGoal !== undefined) return;
+        if (canBuy(runner.id)) {
+          if (GameRecords.coins < runner.price) announcement.textContent = 'NOT ENOUGH COINS';
+          else if (!GameRecords.unlockRunner(runner.id, runner.price)) announcement.textContent = 'COULD NOT SAVE PURCHASE';
+          else {
+            GameAudio.menuEffect('purchase');
+            drawCharacters();
+            announcement.textContent = `${runner.name} PURCHASED`;
           }
-          if (!GameRecords.unlockRunner(runner.id, cost)) {
-            announcement.textContent = 'COULD NOT SAVE UNLOCK';
-            return;
-          }
-          GameAudio.menuEffect('purchase');
-          drawCharacters();
-          announcement.textContent = `${runner.name} UNLOCKED`;
           return;
         }
-        GameRecords.setPreference('runner', runner.id);
+        if (ownsRunner(runner.id)) GameRecords.setPreference('runner', runner.id);
+        else runnerIndex = profileRunnerIndex();
         navigateTo('home');
       }
     } else if (view === 'themes') {
       if (direction === 'right') {
-        if (draggingTheme || carouselGoal !== undefined) return;
+        if (draggingNames || carouselGoal !== undefined) return;
         const theme = themes[themeIndex];
         if (ThemeManager.owns(theme)) navigateTo('characters');
         else if (GameRecords.coins < theme.price) announcement.textContent = 'NOT ENOUGH COINS';
@@ -1366,14 +1587,16 @@
       }
       else if (direction === 'left') navigateTo('home');
       else if (direction === 'up' || direction === 'down') {
-        if (!draggingTheme) stepCarousel(direction === 'up' ? 1 : -1, !color);
+        if (!draggingNames) stepCarousel(carouselStep(direction), !color);
       }
     } else if (view === 'highscores') {
-      if (direction === 'left' || direction === 'right') changeScoreBoard(direction === 'left' ? -1 : 1);
-      else navigateScores(direction, navigateTo);
+      if (direction === 'right') navigateTo('home');
+      else if (direction === 'left') changeScoreBoard(-1);
+      else navigateTo(direction === 'up' ? 'statistics' : 'home');
     } else if (view === 'statistics') {
-      if (direction === 'left') navigateTo('home');
-      else if (direction === 'down') navigateTo('highscores');
+      const upFirst = GameButtons.gamepadOrder?.[0] === 'up';
+      if (direction === 'right' || (upFirst && direction === 'left')) navigateTo('home');
+      else if (direction === 'down' || (upFirst && direction === 'up')) navigateTo('highscores');
     } else if (view === 'practice') {
       if (direction === 'left') navigateTo('home');
       else if (direction === 'right') startSelectedSpeed();
@@ -1401,7 +1624,7 @@
     settingsIndex = index;
     lightSettingsIndicators();
     drawSettings(scroll < 0);
-    announcement.textContent = rows[index].label + ': ' + settingsValue(rows[index]);
+    announcement.textContent = rows[index].label + ': ' + settingsLabel(rows[index]);
     GameAudio.menuEffect('tick');
   }
 
@@ -1415,8 +1638,7 @@
       const rect = row.getBoundingClientRect();
       return x >= rect.left && x <= rect.right && Math.abs(y - rect.top - rect.height / 2) <= pitch / 2;
     });
-    const index = hit < 0 ? origin : hit;
-    const setting = visibleSettings()[index];
+    const setting = visibleSettings()[origin];
     let toggleDirection;
     return {
       pitch, origin,
@@ -1446,7 +1668,6 @@
       },
       adjust(direction) {
         if (!setting) return;
-        selectSetting(index);
         if (['rename', 'confirm', 'placeholder'].includes(setting.type)) return;
         if (setting.type === 'toggle') {
           if (toggleDirection === direction) return;
@@ -1487,7 +1708,7 @@
     if (MenuCamera.moving || view !== before) return;
     // Carousel motion, purchases and volume previews provide their own feedback.
     if (!blocksInput()) {
-      if (view === 'characters') return;
+      if (view === 'characters' || profileMode) return;
       if (view === 'themes' && direction !== 'left') return;
       if (view === 'practice' && tempo === previewBpm()) return;
       if (setting && index === settingsIndex &&
@@ -1496,10 +1717,50 @@
     GameAudio.menuEffect('tick');
   }
 
+  let wheelDistance = 0, wheelTime = 0, wheelContext;
+  document.addEventListener('wheel', event => {
+    if (event.ctrlKey || blocksInput() || nameEdit || activeHold ||
+        window.GameSession?.phase !== 'idle' || window.GameSession?.blocksMenu) return;
+    const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+    const delta = horizontal ? event.deltaX : event.deltaY;
+    if (!delta) return;
+    if (view === 'highscores' && !horizontal && event.target.closest('.scores-viewport')) {
+      wheelDistance = 0;
+      return;
+    }
+    event.preventDefault();
+    const context = `${view}:${profileMode}:${horizontal}`;
+    if (context !== wheelContext || event.timeStamp - wheelTime > 180 ||
+        Math.sign(wheelDistance) !== Math.sign(delta)) wheelDistance = 0;
+    wheelTime = event.timeStamp;
+    wheelContext = context;
+    wheelDistance += event.deltaMode ? Math.sign(delta) * SCREEN_CONTROLS.swipeDistance : delta;
+    if (Math.abs(wheelDistance) < SCREEN_CONTROLS.swipeDistance) return;
+    const step = Math.sign(wheelDistance);
+    wheelDistance = 0;
+    if (profileMode || view === 'characters' || view === 'themes') {
+      if (!draggingNames) stepCarousel(step);
+    } else if (view === 'highscores') {
+      if (horizontal) {
+        changeScoreBoard(step);
+        GameAudio.menuEffect('tick');
+      } else go(step > 0 ? 'home' : 'statistics');
+    } else if (horizontal) {
+      if (view === 'settings') {
+        const setting = visibleSettings()[settingsIndex];
+        if (!['rename', 'confirm', 'placeholder'].includes(setting.type)) screenNavigate(step > 0 ? 'right' : 'left');
+      }
+    } else screenNavigate(step > 0 ? 'down' : 'up');
+  }, { passive: false });
+
   bindScreenControls(document.querySelector('.score-screen'),
-    () => !blocksInput() && !profileMode && !nameEdit && !activeHold && window.GameSession?.phase === 'idle' && view,
+    () => !blocksInput() && !nameEdit && !activeHold && window.GameSession?.phase === 'idle' && (profileMode ? 'profiles' : view),
     screenNavigate, (x, y) => {
-      if (view === 'themes' && inThemeRow(y)) {
+      if (!profileMode && view === 'home' && Math.min(x, 1 - x, y, 1 - y) > .15) {
+        screenNavigate('right');
+        return true;
+      }
+      if ((profileMode || view === 'themes') && inThemeRow(y)) {
         const dx = Math.abs(x - .5);
         const side = Math.sign(x - .5);
         let step;
@@ -1507,52 +1768,64 @@
         else if (y > themeTop + .21 && dx < .24) step = 0;
         else if (dx >= .17 && dx < .44) step = side;
         else return;
-        if (step) stepCarousel(step);
-        else if (ThemeManager.owns(themes[themeIndex])) screenNavigate('right');
+        if (step) {
+          const target = (profileMode ? profileIndex : themeIndex) + step;
+          if (target === clampCarousel(target)) stepCarousel(step);
+        }
+        else if (profileMode || ThemeManager.owns(themes[themeIndex])) screenNavigate('right');
         return true;
       }
       if (view !== 'characters') return;
       const index = Platformer.previewAt(x, y);
       if (index === undefined) return;
-      if (index !== runnerIndex) stepCarousel(index === (runnerIndex + 1) % runners.length ? 1 : -1);
-      else if (ownsRunner(runners[index].id)) screenNavigate('right');
+      if (index !== runnerIndex) stepCarousel(index - runnerIndex);
+      else if (availableRunner(runners[index].id)) screenNavigate('right');
       return true;
     }, {
       spacing(x, y) {
-        if (view === 'themes') return inThemeRow(y) && x > .08 && x < .92 ? themePitch : 0;
+        if (profileMode || view === 'themes') return inThemeRow(y) && x > .08 && x < .92 ? themePitch : 0;
         return Platformer.previewSpacing(x, y);
       },
       catchSpin() {
         if (carouselGoal === undefined) return false;
-        draggingTheme = view === 'themes';
+        draggingNames = profileMode || view === 'themes';
         stopCarousel();
         return true;
       },
       begin() {
-        draggingTheme = view === 'themes';
-        if (draggingTheme) panels.get('themes').setAttribute('data-spinning', '');
+        draggingNames = profileMode || view === 'themes';
+        if (view === 'themes') panels.get('themes').setAttribute('data-spinning', '');
         return stopCarousel();
       },
       move: position => moveCarousel(position, true),
       release(velocity) {
-        draggingTheme = false;
+        draggingNames = false;
         const speed = MenuCamera.reducedMotion ? 0 : Math.max(-18, Math.min(18, velocity));
-        const goal = Math.round(carouselPosition + speed * .32);
+        const goal = clampCarousel(Math.round(carouselPosition + speed * .32));
         settleCarousel(goal, Math.min(960, 200 + Math.abs(goal - carouselPosition) * 145));
       }
     }, direction => {
-      if (direction === 'right' && view === 'characters' && !ownsRunner(runners[runnerIndex].id)) {
-        runnerIndex = profileRunnerIndex();
-        go('home');
+      if (profileMode) {
+        if (direction === 'left' || direction === 'right') stepCarousel(direction === 'left' ? -1 : 1);
+      } else if (view === 'highscores' && (direction === 'left' || direction === 'right')) {
+        changeScoreBoard(direction === 'left' ? -1 : 1);
+        GameAudio.menuEffect('tick');
       } else if (direction === 'right' && view === 'themes') {
         go('characters');
       } else screenNavigate(direction);
-    }, settingsGesture);
+    }, settingsGesture, () => {
+      if (GameMenu.gameMode === 'PI CODE') return false;
+      menuHolds.home.right.hold(go);
+      return true;
+    });
 
   window.GameMenu = {
     get current() { return view; },
     get gameMode() {
       return settingsValue(SETTINGS_MENU.rows.find(row => row.id === 'gameMode'));
+    },
+    get sprintDistance() {
+      return Number(settingsValue(SETTINGS_MENU.rows.find(row => row.id === 'sprintDistance')));
     },
     get lives() {
       const setting = livesSetting(this.gameMode);
@@ -1600,9 +1873,15 @@
       if (result.decimal !== undefined) runBar.hidden = true;
       ResultsScreen.show(result, onContinue);
     },
-    returnFromResults(fromButton = false) {
+    returnFromResults(fromButton = false, discoveries = []) {
       ResultsScreen.hide();
       runBar.hidden = true;
+      if (discoveries.length) {
+        revealQueue = discoveries;
+        runnerIndex = runners.findIndex(r => r.id === discoveries[0]);
+        go('characters', null, !fromButton);
+        return;
+      }
       if (MenuCamera.position === MENU_TRANSITIONS.positions.practice) {
         go('home', null, !fromButton);
         return;

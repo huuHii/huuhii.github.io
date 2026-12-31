@@ -13,7 +13,7 @@ const GAME_LAYOUT = {
     screen: { width: 100, height: 50, bottom: 55 },
     // verticalSpread: 0 leaves only minGap between up/down, 1 fits a full middle row.
     // horizontalSpread sets the side-button spacing; compact rows also need room beside the center faces.
-    buttons: { size: 100, gap: 0, x: 50, y: 0, horizontalSpread: .1, verticalSpread: 0.5 },
+    buttons: { size: 100, gap: 0, squareGap: 15, rowGap: 10, x: 50, y: 0, horizontalSpread: .1, verticalSpread: 0.5 },
     sidePadding: 5, topPadding: 3, bottomPadding: 5, screenButtonGap: .9
   },
   keypad: {
@@ -36,8 +36,9 @@ function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order, artwor
   const screenConfig = keypad ? keypad.screen : cfg.screen;
   const controls = keypad || cfg.buttons;
   const diamond = mode === 'portrait' && !gamepad;
-  const cols = keypad ? 3 : diamond ? 2 : 4;
-  const rows = keypad ? 4 : diamond ? 3 : 1;
+  const square = mode === 'portrait' && gamepad && !keypad;
+  const cols = keypad ? 3 : diamond || square ? 2 : 4;
+  const rows = keypad ? 4 : diamond ? 3 : square ? 2 : 1;
   const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
   const percent = (base, value) => base * (clamp(value, 0, 100) / 100);
   const minGap = Math.min(GAME_LAYOUT.minGap, short / 40);
@@ -154,16 +155,21 @@ function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order, artwor
   // Fit the visible faces. Their transparent glow gutters can extend outside the hit targets.
   function fitPad(size) {
     const keyHeight = size * faceAspect;
-    const pitch = size + Math.max(minGap / faceAspect, percent(size, cfg.buttons.gap));
+    const pitch = size + Math.max(minGap / faceAspect, percent(size, square ? cfg.buttons.squareGap : cfg.buttons.gap));
+    // Keep the square footprint and bring both rows equally toward the center.
+    const rowInset = square ? (pitch - keyHeight - Math.max(minGap, percent(size, cfg.buttons.rowGap)) - 4) / 2 : 0;
     const dy = (keyHeight + minGap) * (1 + spreadY) / 2;
     // When rows overlap vertically, leave horizontal clearance on both sides of the center column.
     const dx = Math.max(pitch * spreadX, spreadY < 1 ? 2 * (size + minGap) : 0);
     const grid = keypad && keypadGrid(size);
-    const keys = keypad ? grid.keys : diamond
+    // Control IDs stay fixed when the player changes the button colours.
+    const keys = keypad ? grid.keys : square
+      ? { blue: [0, rowInset], red: [pitch, rowInset], yellow: [0, pitch - rowInset], green: [pitch, pitch - rowInset] }
+      : diamond
       ? { red: [0, dy], yellow: [dx / 2, 2 * dy], blue: [dx / 2, 0], green: [dx, dy] }
       : Object.fromEntries(order.map((color, i) => [color, [i * pitch, 0]]));
-    const w = keypad ? grid.width : size + (diamond ? dx : 3 * pitch);
-    const h = keypad ? grid.height : keyHeight + (diamond ? 2 * dy : 0);
+    const w = keypad ? grid.width : size + (square ? pitch : diamond ? dx : 3 * pitch);
+    const h = keypad ? grid.height : keyHeight + (square ? pitch : diamond ? 2 * dy : 0);
     const lastY = bottom - h;
     if (w > right - left || lastY < padTop) return;
     const wantedX = left + percent(right - left - w, controls.x);
@@ -198,6 +204,11 @@ function fitHandheld(stageRect, shellRect, rim, mode, cfg, arrows, order, artwor
     else high = mid;
   }
   const padLayout = fitPad(Math.max(Math.min(minKey, low), percent(low, controls.size)));
+  if (square && padLayout) {
+    // Lift both rows together, keeping the top faces clear of the display.
+    const highest = display.top + display.height + minGap - padLayout.keys.blue[1];
+    padLayout.controls.top = Math.max(highest, padLayout.controls.top - 9);
+  }
   if (keypad && padLayout) {
     const areas = regions(top, padLayout.controls.top - screenGap);
     display = areas.map(area => {
@@ -227,6 +238,20 @@ let lastViewport = [];
 let lastDisplay = [];
 document.addEventListener('glow-change', () => { lastDisplay = []; update(); });
 let lastShell = [];
+let androidRadius = 0;
+let ventCutouts = [];
+addEventListener('android-geometry', ({ detail }) => {
+  const density = window.devicePixelRatio || 1;
+  androidRadius = detail.radius / density;
+  ventCutouts = detail.cutouts.map(rect => rect.map(value => value / density));
+  // A single punch hole can include the strip from the camera to the bezel.
+  if (ventCutouts.length === 1) {
+    const [left, top, right, bottom] = ventCutouts[0];
+    const width = right - left, height = bottom - top;
+    if (Math.min(width, height) <= 32 && Math.max(width, height) <= 48) ventCutouts = [];
+  }
+  update();
+});
 function update() {
   if (layoutFrame || document.hidden) return;
   layoutFrame = requestAnimationFrame(applyLayout);
@@ -256,7 +281,7 @@ function fitLayout() {
   const shellBounds = shellRim.getBoundingClientRect();
   const artworkScale = handheldArtworkScale();
   if (shellBounds.width <= 0 || shellBounds.height <= 0) return;
-  const touchRadius = touchViewport.matches ? PIXEL_HANDHELD_CONFIG.outerBorder.touchRadius : 0;
+  const touchRadius = androidRadius || (touchViewport.matches ? PIXEL_HANDHELD_CONFIG.outerBorder.touchRadius : 0);
   if (shellBounds.width !== lastShell[0] || shellBounds.height !== lastShell[1] ||
       artworkScale !== lastShell[2] || touchRadius !== lastShell[3]) {
     rim = fitOuterBorder(shellBounds.width, shellBounds.height, artworkScale, touchRadius);
@@ -269,6 +294,7 @@ function fitLayout() {
     root.hasAttribute('data-gamepad'));
   if (!layout) return;
   const { display, controls, keys, size, keyHeight, boltInset, boltSize } = layout;
+  fitShellVents(stageRect, shellBounds, rim, layout, ventCutouts);
   pad.style.setProperty('--arrow-gutter', `${layout.gutter}px`);
   root.style.setProperty('--bolt-inset', `${boltInset}px`);
   root.style.setProperty('--bolt-size', `${boltSize}px`);

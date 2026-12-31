@@ -3,6 +3,7 @@ const Platformer = (() => {
   const canvas = document.querySelector('.platformer-scene');
   const context = canvas.getContext('2d');
   let runnerBounds;
+  const milestoneBounds = [];
   // Keep the menu runners above the text inside the existing CRT HUD.
   const runnerLayer = document.createElement('div');
   runnerLayer.className = 'menu-runner-layer';
@@ -115,12 +116,12 @@ const Platformer = (() => {
     groundUntil = run.startedAt + elapsed;
   }
   function planScenery(now) {
-    if (steady) return planSteadyTravel();
+    if (steady && !run.sprint) return planSteadyTravel();
     // Predict the current response until the next cue, plus headroom for a late
     // timer. A scored press changes the braking limit and invalidates this plan.
     const preview = { ...run };
     let nudge = cameraNudge;
-    const elapsed = Math.max(100, run.startedAt + run.beatMs - now + 100);
+    const elapsed = run.sprint ? 2000 : Math.max(100, run.startedAt + run.beatMs - now + 100);
     const steps = Math.ceil(elapsed / (1000 / 60));
     const dt = elapsed / steps;
     const beats = [{ time: 0, beat: 0 }];
@@ -234,9 +235,8 @@ const Platformer = (() => {
     groundStrip.style.height = `${groundStrip.height * py}px`;
     const brush = groundStrip.getContext('2d');
     brush.scale(1, 1 / py);
-    brush.fillStyle = GAME_THEME.ledColor;
+    // Only the glow is continuous. The solid line travels with the bumps.
     PlatformerSprites.drawGroundGlow(brush, 1, pad * py, pixel);
-    brush.fillRect(0, pad * py, 1, pixel);
     groundStrip.style.opacity = settings.groundLineOpacity;
   }
   const layout = PLATFORMER_LAYOUT;
@@ -276,7 +276,7 @@ const Platformer = (() => {
     return sprite?.pixelHeight ? sprite.pixelHeight / canvas.height : layout.player.size * (sprite?.sizeScale ?? 1) * objectScale;
   }
   const obstacleTypes = Object.fromEntries(Object.entries(obstacleSettings.types).map(([name, type]) =>
-    [name, { ...type, sprite: PlatformerSprites.load(type.file, invalidate) }]
+    [name, { ...type, sprite: PlatformerSprites.load(type.file, invalidate, type.repeatTop) }]
   ));
   const makeTrack = (config, gap, size, salt, makeItem) => ({
     config, salt, makeItem, items: [],
@@ -373,7 +373,14 @@ const Platformer = (() => {
     }
     invalidate();
   }
+  function darkScreenColor() {
+    return GAME_THEME.screenColor.replace(/[0-9a-f]{2}/gi, channel =>
+      Math.round(parseInt(channel, 16) * .74).toString(16).padStart(2, '0'));
+  }
+  let silhouetteColor = darkScreenColor();
+
   function refreshTheme() {
+    silhouetteColor = darkScreenColor();
     PlatformerSprites.refreshTheme();
     clearScenery();
     if (groundStrip) {
@@ -421,25 +428,30 @@ const Platformer = (() => {
     const clockPosition = cuePosition(now, state);
     const elapsed = Math.max(0, clockPosition - state.clockPosition);
     state.clockPosition = Math.max(state.clockPosition, clockPosition);
-    if (clockOnly) {
+    if (clockOnly && !state.sprint) {
       state.position = state.clockPosition;
       return;
     }
     const { graceBeats, brakeBeats, speedSmoothingBeats, maxRate } = settings.timingTravel;
     const target = state.clockPosition - graceBeats - state.responseDelay;
-    const targetRate = Math.min(maxRate, Math.max(0, 1 + target - state.position));
-    const rate = state.rate + (targetRate - state.rate) * -Math.expm1(-elapsed / speedSmoothingBeats);
+    const error = target - state.position;
+    const targetRate = state.classic
+      ? Math.min(1.12, Math.max(0.65, state.cadence + 0.55 * error))
+      : Math.min(state.sprint ? 1.6 : maxRate, Math.max(0, 1 + error));
+    const smoothing = state.classic ? 0.42 : speedSmoothingBeats;
+    const rate = state.rate + (targetRate - state.rate) * -Math.expm1(-elapsed / smoothing);
     const travel = elapsed * (state.rate + rate) / 2;
     // Ease toward the next unconfirmed action line so a late press can still
     // start the full dodge before the obstacle.
     const limit = actionBeat(state.confirmedCue + 1);
     const gap = Math.max(0, limit - state.position);
-    const brakeAt = Math.max(0, gap - brakeBeats);
+    const braking = state.classic ? 0.36 : brakeBeats;
+    const brakeAt = Math.max(0, gap - braking);
     const remaining = travel <= brakeAt ? gap - travel :
-      (gap - brakeAt) * Math.exp(-(travel - brakeAt) / brakeBeats);
+      (gap - brakeAt) * Math.exp(-(travel - brakeAt) / braking);
     state.position = limit - remaining;
     state.rate = rate;
-    state.speed = rate * Math.min(1, remaining / brakeBeats);
+    state.speed = rate * Math.min(1, remaining / braking);
   }
   function responseBeats(cue, now) {
     let remainingMs = Math.max(0, now - cue.litAt);
@@ -486,6 +498,13 @@ const Platformer = (() => {
   }
   function nextCameraNudge(now, elapsed, cameraNudge) {
     const { maxRight, maxLeft, warningLeft, latePressBeats, maxSpeed, smoothingSeconds } = settings.timingCamera;
+    if (run.sprint) {
+      const age = (now - run.startedAt) / run.beatMs;
+      const late = Math.min(1, Math.max(0, age - 1.25));
+      const target = run.pressNudge * (1 - late) - maxLeft * late;
+      const follow = Math.abs(target) > Math.abs(cameraNudge) ? 0.22 : 0.95;
+      return cameraNudge + (target - cameraNudge) * -Math.expm1(-elapsed / follow);
+    }
     const pending = run.pendingCues[0];
     const warningRange = GAME_RULES.maxLateBeeps - latePressBeats;
     const warningProgress = pending && warningRange > 0 ?
@@ -591,8 +610,8 @@ const Platformer = (() => {
   function previewFrames(players, position) {
     const result = [];
     const center = Math.round(position);
-    for (let slot = center - 1; slot <= center + 1; slot++) {
-      const player = players[(slot % players.length + players.length) % players.length];
+    for (let slot = Math.max(0, center - 1); slot <= Math.min(players.length - 1, center + 1); slot++) {
+      const player = players[slot];
       const frames = !MenuCamera.reducedMotion && player.clips.run?.frames;
       if (frames) result.push(...frames);
       else result.push(player);
@@ -775,12 +794,22 @@ const Platformer = (() => {
     const y = horizonTop(pixel, py);
     const origin = sceneryPlan.worldStart + menuShift;
     updateTrack(bumps, distance - halfSpan - .5, distance + halfSpan + .5);
-    for (const bump of bumps.items) {
+    // updateTrack includes an extra slot on each side so every visible
+    // segment has both endpoints, even when both bumps are offscreen.
+    for (let i = 0; i + 1 < bumps.items.length; i++) {
+      const bump = bumps.items[i];
       if (!bump.sprite?.width) continue;
       const w = bumpWidth(bump.sprite, pixel, px);
       const h = bump.sprite.image.naturalHeight * pixel;
       animateScenery(bump, projectX(bump.x - origin, horizon), y + pixel - h, horizon, () => {
-        const art = sceneryImage(bump.sprite, w, h, 0, bump.mirror);
+        const art = document.createElement('div');
+        const gap = (bumps.items[i + 1].x - bump.x) * height * travelScale - w;
+        const line = document.createElement('div');
+        Object.assign(line.style, {
+          position: 'absolute', left: w + 'px', top: h - pixel + 'px',
+          width: Math.max(0, gap) + 'px', height: pixel + 'px', background: GAME_THEME.ledColor
+        });
+        art.append(sceneryImage(bump.sprite, w, h, 0, bump.mirror), line);
         art.style.opacity = settings.groundLineOpacity;
         return art;
       });
@@ -970,11 +999,12 @@ const Platformer = (() => {
   }
   function obstacleSize({ type, depth }) {
     const size = type.size * objectScale;
-    return type.hangFromBottom === undefined ? size * scaleAt(depth) / scaleAt(centerDepth) : size;
+    if (type.hangFromBottom === undefined) return size * scaleAt(depth) / scaleAt(centerDepth);
+    return type.repeatTop && type.sprite.height ? size * type.sprite.height / (type.sprite.height - type.repeatTop) : size;
   }
   function drawObstacle(obstacle, viewDistance, front) {
     const { type, depth } = obstacle;
-    if (!type.sprite.image.naturalWidth) return;
+    if (!type.sprite.width) return;
     const hanging = type.hangFromBottom !== undefined;
     const size = obstacleSize(obstacle) * height;
     const w = spriteWidth(type.sprite, size);
@@ -983,6 +1013,8 @@ const Platformer = (() => {
     if (x < -size - preload || x > width + size + preload) return;
     const swingTravel = type.swingSeconds * 1000 / idleBeatMs * layout.beatSpacing;
     const y = projectY(hanging ? depth + (type.hangFromBottom - depth) * objectScale : depth) - size;
+    // Keep the pivot at the original top so the extra chain doesn't widen the swing.
+    const pivot = type.repeatTop ? size * type.repeatTop / type.sprite.height : 0;
     // Swing follows actual travel, including braking while a cue is pending.
     const swing = swingTravel > 0 ?
       Math.sin(groundDistance / swingTravel * 2 * Math.PI) * type.swingDegrees * Math.PI / 180 : 0;
@@ -990,27 +1022,27 @@ const Platformer = (() => {
       const art = animateScenery(obstacle, projectX(obstacleX(obstacle) - sceneryPlan.worldStart, depth), y, depth,
         () => sceneryImage(type.sprite, w, size, -w / 2), { front });
       if (swingTravel > 0) {
-        art.style.transformOrigin = '0 0';
+        art.style.transformOrigin = `0 ${pivot}px`;
         art.style.transform = `rotate(${swing}rad) translateX(${-w / 2}px)`;
       }
     } else if (hanging) {
       context.save();
-      context.translate(x, y);
+      context.translate(x, y + pivot);
       context.rotate(swing);
-      PlatformerSprites.draw(context, type.sprite, -w / 2, 0, w, size);
+      PlatformerSprites.draw(context, type.sprite, -w / 2, -pivot, w, size);
       context.restore();
     } else {
       PlatformerSprites.draw(context, type.sprite, x - w / 2, y, w, size);
     }
   }
-  function runnerFrame(player, name, now) {
+  function runnerFrame(player, name, now, followTravel = true) {
     if (!player.clips[name]) return player;
     const { frames, fps, acceleration, minFps = 0, maxFps = Infinity } = player.clips[name];
     const tempo = run ? idleBeatMs / run.beatMs : practiceTempo && runnerView === 'practice'
       ? practiceTempo * idleBeatMs / 60000 : 1;
     const rate = Math.max(minFps, Math.min(maxFps, fps * (1 + acceleration * (tempo - 1))));
     const cycle = name === 'jump' || name === 'roll' ? action : null;
-    const position = run && !run.pi && !fall ? run.position : null;
+    const position = followTravel && run && !run.pi && !fall ? run.position : null;
     if (player.clip !== name || player.cycle !== cycle) {
       player.clip = name;
       player.cycle = cycle;
@@ -1025,6 +1057,50 @@ const Platformer = (() => {
     player.lastFrameAt = now;
     const index = Math.floor(player.phase);
     return frames[name === 'jump' ? Math.min(index, frames.length - 1) : index % frames.length];
+  }
+
+  let lastPassedAnimal, resultPass, encounters = [];
+  function milestoneRunner(id) {
+    // Share frame textures, but never the selected character's clip clock.
+    return Object.assign(Object.create(runnerSprites.get(id)), { clip: null });
+  }
+  function planMilestone(runner, score, firstBeat, bpmAt) {
+    const passBeat = actionBeat(firstBeat - 1 + runner.milestone.taps - score);
+    // Count backwards through the tempo curve to keep the chase duration consistent.
+    let remaining = settings.milestone.approachMs, lead = 0;
+    for (let beat = passBeat - 1; beat >= 1 && remaining > 0; beat--) {
+      const duration = 60000 / bpmAt(beat);
+      lead += Math.min(1, remaining / duration);
+      remaining -= duration;
+    }
+    // Separate runners sharing a score along the track.
+    const pair = encounters.filter(other => other.milestone.taps === runner.milestone.taps);
+    const offset = pair.indexOf(runner) - (pair.length - 1) / 2;
+    return { passBeat, offset, lead: Math.max(1, lead), player: milestoneRunner(runner.id) };
+  }
+
+  function drawMilestone(chase, now) {
+    if (chase.finished) return;
+    // Approach with the track, then coast through the pass independently of
+    // the next obstacle's braking, camera corrections and the player's dodge.
+    const pass = chase.pass;
+    const gap = pass ? pass.gap - (now - pass.at) * pass.speed : chase.passBeat - run.position;
+    if (gap > chase.lead) return;
+    const sprite = runnerFrame(chase.player, 'run', now, false);
+    if (!sprite.pixelHeight) return;
+    if (!sprite.stamps.length) PlatformerSprites.prepareRunner(sprite);
+    const px = width / canvas.width, py = height / canvas.height;
+    const w = sprite.pixelWidth, h = sprite.pixelHeight;
+    const center = (layout.player.x + (pass?.nudge ?? cameraNudge)) * canvas.width + chase.offset * canvas.height * .25;
+    const x = Math.round(center + (canvas.width + w / 2 - center) * gap / chase.lead - w / 2);
+    const y = Math.round(projectY(layout.lanes.left) / py) - h;
+    const pad = Math.ceil(PlatformerSprites.glowMargin / py) + 2;
+    if (x + w + pad < 0) {
+      chase.finished = true;
+      return;
+    }
+    PlatformerSprites.draw(context, sprite, x * px, y * py, w * px, h * py);
+    if (sceneryPlan) milestoneBounds.push([x - pad, y - pad, w + 2 * pad, h + 2 * pad]);
   }
 
   function drawPlayer(pose, player, x, name, now, brush = context) {
@@ -1147,19 +1223,43 @@ const Platformer = (() => {
   }
   // Keep each animal in a small backing store. Camera movement never
   // invalidates these pixels, even when JS misses a frame during a pan.
-  function placeAnimal(art, sprite, x, y, w, h, opacity) {
+  function placeAnimal(art, sprite, x, y, w, h, opacity, silhouette = false, reveal = 0) {
     if (!sprite.stamps.length) PlatformerSprites.prepareRunner(sprite);
     const stamp = sprite.stamps[0];
     const source = stamp ?? sprite;
-    if (art.source !== source) {
+    if (art.source !== source || art.silhouette !== silhouette || art.reveal !== reveal) {
       const sourceWidth = stamp?.texture.width ?? sprite.width;
       const sourceHeight = stamp?.texture.height ?? sprite.height;
       if (art.width !== sourceWidth) art.width = sourceWidth;
       if (art.height !== sourceHeight) art.height = sourceHeight;
       const brush = art.getContext('2d');
       brush.globalCompositeOperation = 'copy';
-      if (stamp) brush.drawImage(stamp.texture, 0, 0);
+      if (silhouette) {
+        // Use the unsplit frame so fill and outline share one coverage mask, without glow.
+        const w = stamp?.w ?? sprite.width, h = stamp?.h ?? sprite.height;
+        const x = (art.width - w) / 2, y = (art.height - h) / 2;
+        brush.drawImage(sprite.image, sprite.left, sprite.top, sprite.width, sprite.height, x, y, w, h);
+        brush.globalCompositeOperation = 'source-in';
+        brush.fillStyle = silhouette;
+        brush.fillRect(0, 0, art.width, art.height);
+        if (reveal > 0) {
+          const edge = Math.ceil(y + h * (1 - reveal));
+          brush.save();
+          brush.beginPath();
+          brush.rect(0, edge, art.width, art.height - edge);
+          brush.clip();
+          brush.globalCompositeOperation = 'copy';
+          if (stamp) brush.drawImage(stamp.texture, 0, 0);
+          else brush.drawImage(sprite.image, sprite.left, sprite.top, sprite.width, sprite.height, x, y, w, h);
+          brush.globalCompositeOperation = 'source-atop';
+          brush.fillStyle = GAME_THEME.ledColor;
+          brush.fillRect(0, edge, art.width, Math.max(1, h * .055));
+          brush.restore();
+        }
+      } else if (stamp) brush.drawImage(stamp.texture, 0, 0);
       else brush.drawImage(sprite.image, sprite.left, sprite.top, sprite.width, sprite.height, 0, 0, art.width, art.height);
+      art.reveal = reveal;
+      art.silhouette = silhouette;
       art.source = source;
     }
     const sx = w / (stamp?.w ?? sprite.width);
@@ -1181,16 +1281,29 @@ const Platformer = (() => {
     const stride = Math.PI * distance * CHARACTERS_MENU.stridesPerHeight;
     const visible = [];
     const center = Math.round(position);
-    for (let slot = center - 1; slot <= center + 1; slot++) {
-      const index = ((slot % players.length) + players.length) % players.length;
-      visible.push({ index, slot, depth: Math.abs(slot - position) });
+    if (carousel.slide) {
+      // Only the two discoveries travel through the shop during a reveal.
+      const { from, to, progress } = carousel.slide;
+      visible.push({ index: from, slot: position - progress * 1.5, depth: progress * 1.5 },
+        { index: to, slot: position + (1 - progress) * 1.5, depth: (1 - progress) * 1.5 });
+    } else {
+      for (let slot = Math.max(0, center - 1); slot <= Math.min(players.length - 1, center + 1); slot++) {
+        if (carousel.focus && slot !== center) continue;
+        visible.push({ index: slot, slot, depth: Math.abs(slot - position) });
+      }
     }
     visible.sort((a, b) => b.depth - a.depth);
     carousel.hits = [];
+    for (let layer = 0; layer < previewArt.length; layer++) {
+      previewArt[layer].toggleAttribute('hidden', layer >= visible.length);
+    }
     for (const [layer, { index, slot, depth }] of visible.entries()) {
       const player = carousel.players[index];
       const sprite = !MenuCamera.reducedMotion && player.clips.run ? runnerFrame(player, 'run', now) : player;
-      if (!sprite.pixelHeight) continue;
+      if (!sprite.pixelHeight) {
+        previewArt[layer].hidden = true;
+        continue;
+      }
       // Fade the outer slot away before switching neighbors at half a step.
       const near = depth <= 1 ? front : side;
       const far = depth <= 1 ? side : { ...side, x: side.x + .055, opacity: 0 };
@@ -1203,11 +1316,50 @@ const Platformer = (() => {
         Math.abs(Math.sin(stride)) * CHARACTERS_MENU.strideBounce * mix('scale');
       const feet = previewConfig.feet - (depth <= 1 ? far.rise * t * t : mix('rise'));
       placeAnimal(previewArt[layer], sprite, (x - w / 2) * width,
-        (feet - bounce - h) * height, w * width, h * height, mix('opacity'));
+        (feet - bounce - h) * height, w * width, h * height, mix('opacity'), carousel.locked[index] && silhouetteColor, carousel.reveal);
       if (Number.isInteger(position)) carousel.hits.push({ index, x, feet, w, h });
     }
   }
+  function stopResultPass() {
+    resultPass?.motion?.cancel();
+    resultPass?.layer.remove();
+    resultPass = undefined;
+  }
+  function showResultPass() {
+    stopResultPass();
+    const id = lastPassedAnimal;
+    if (!id || MenuCamera.reducedMotion) return;
+    const layer = document.createElement('div');
+    layer.className = 'menu-runner-world result-pass';
+    layer.setAttribute('aria-hidden', 'true');
+    const art = document.createElement('canvas');
+    layer.append(art);
+    resultPass = { player: milestoneRunner(id), layer, art };
+    invalidate();
+  }
+  function drawResultPass(now) {
+    const { player, layer, art } = resultPass;
+    const sprite = runnerFrame(player, 'run', now);
+    if (!sprite.pixelHeight) return;
+    const w = sprite.pixelWidth * width / canvas.width;
+    const h = sprite.pixelHeight * height / canvas.height;
+    placeAnimal(art, sprite, -w / 2, projectY(layout.lanes.left) - h, w, h, 1);
+    // Start once the fall has finished. The browser keeps moving the animal
+    // behind the HUD independently of sprite updates, including through resize.
+    if (!resultPass.motion) {
+      canvas.after(layer);
+      const motion = layer.animate(
+        [{ transform: 'translateX(-30%)' }, { transform: 'translateX(130%)' }],
+        { duration: settings.milestone.resultPassMs, fill: 'forwards' }
+      );
+      resultPass.motion = motion;
+      motion.onfinish = () => {
+        if (resultPass?.motion === motion) stopResultPass();
+      };
+    }
+  }
   function drawMenuRunners(now, distance = groundDistance) {
+    if (resultPass) drawResultPass(now);
     if (runnerCamera !== MenuCamera.position) {
       runnerCamera = MenuCamera.position;
       runnerWorld.style.transform = MenuCamera.transform(runnerCamera);
@@ -1229,9 +1381,9 @@ const Platformer = (() => {
     if (!action.obstacle) return { approach: 0, clear: true };
     const { type, depth } = action.obstacle;
     const size = obstacleSize(action.obstacle);
-    const obstacleRadius = type.sprite.image.naturalWidth ? spriteWidth(type.sprite, size) / 2 : size / 2;
+    const obstacleRadius = type.sprite.width ? spriteWidth(type.sprite, size) / 2 : size / 2;
     // Include the spikeball's full sweep so it cannot swing back into a returning player.
-    const swing = type.swingSeconds > 0 ? size * Math.sin(Math.abs(type.swingDegrees) * Math.PI / 180) : 0;
+    const swing = type.swingSeconds > 0 ? type.size * objectScale * Math.sin(Math.abs(type.swingDegrees) * Math.PI / 180) : 0;
     const playerSize = runnerHeight(menuPlayer);
     const playerWidth = menuPlayer?.image.naturalWidth ? spriteWidth(menuPlayer, playerSize) : playerSize;
     const rotating = action.config.turnsPerBeat || action.from.roll !== 0;
@@ -1292,16 +1444,35 @@ const Platformer = (() => {
     planCoins.reset();
     invalidate();
   }
+  function trackClassicPace(delay) {
+    // Consecutive responses one cue apart take 1 + the change in delay, in beats.
+    // A consistently late player can still be keeping perfect time.
+    const interval = 1 + delay - (run.lastDelay ?? delay);
+    run.lastDelay = delay;
+    const pace = Math.min(1.12, Math.max(0.72, 1 / Math.max(0.5, interval)));
+    run.cadence += (pace - run.cadence) * 0.3;
+
+    // Leave room for ordinary timing variation before braking at an unconfirmed
+    // obstacle. Build that reserve faster than we give it back after a catch-up.
+    const lag = Math.max(0, delay - 1 + 0.55 - settings.timingTravel.graceBeats);
+    run.responseDelay += (lag - run.responseDelay) * (lag > run.responseDelay ? 0.7 : 0.3);
+  }
   function confirmAction(color, cueBeat, at) {
     const beat = actionBeat(cueBeat);
     actions.push({ color, beat, obstacle: obstacles.find(obstacle => obstacle.beat === beat), coins: coinGroups.get(beat) });
     run.confirmedCue = cueBeat;
+    for (const chase of run.encounters) {
+      if (chase.passBeat !== beat) continue;
+      chase.pass = { at, gap: beat - run.position, nudge: cameraNudge,
+        speed: Math.max(0.85, run.speed) / run.beatMs };
+    }
     if (!run.pi && !steady) {
       const cue = run.pendingCues.shift();
       if (cue) {
         const delay = responseBeats(cue, at);
         run.pressNudge = pressCameraTarget(delay);
-        run.responseDelay = Math.max(0, delay - settings.timingCamera.optimalPressBeats);
+        if (run.classic) trackClassicPace(delay);
+        else run.responseDelay = Math.max(0, delay - settings.timingCamera.optimalPressBeats);
       }
       run.rate = run.speed;
       if (sceneryPlan) groundUntil = 0;
@@ -1529,9 +1700,11 @@ const Platformer = (() => {
         context.save();
         context.resetTransform();
         context.clearRect(left, top, right - left, bottom - top);
+        for (const bounds of milestoneBounds) context.clearRect(...bounds);
         context.restore();
         runnerBounds = undefined;
       } else context.clearRect(0, 0, width, height);
+      milestoneBounds.length = 0;
       const camera = MenuCamera.position;
       const cameraScale = width / (height * scaleAt(centerDepth));
       const cameraShift = timingCameraShift();
@@ -1585,11 +1758,14 @@ const Platformer = (() => {
           const discardBefore = Math.min(left, runner - layout.beatSpacing);
           while (obstacles.length && obstacleX(obstacles[0]) + obstacleSize(obstacles[0]) / travelScale < discardBefore) obstacles.shift();
           context.globalAlpha = obstacleOpacity;
+          const scroll = (runner - gameDistance) * height * scaleAt(centerDepth);
+          if (obstacleOpacity > 0) {
+            for (const chase of run.encounters) drawMilestone(chase, now);
+          }
           for (const obstacle of obstacles) {
             if (obstacle.depth >= pose.fromBottom) drawObstacle(obstacle, gameDistance);
           }
           drawCoins(now, gameDistance, pose.fromBottom, true);
-          const scroll = (runner - gameDistance) * height * scaleAt(centerDepth);
           context.globalAlpha = 1;
           const stopped = fall || (run.piHints && run.position === run.target);
           let clip = stopped ? 'idle' : action?.config.lift ? 'jump' : 'run';
@@ -1629,6 +1805,15 @@ const Platformer = (() => {
     finishMenuMove,
     drawMenuArrival,
     setFrameObserver(observer) { frameObserver = observer; },
+    showResultPass,
+    stopResultPass,
+    recordPass(id) { lastPassedAnimal = id; },
+    setEncounters(plan) { encounters = plan; },
+    resetMilestones() {
+      encounters = [];
+      stopResultPass();
+      lastPassedAnimal = undefined;
+    },
     get renderer() { return sceneryPlan ? 'Object layers' : groundMotion ? 'Strip + canvas objects' : 'Canvas'; },
     get motionMode() { return steady ? 'steady' : clockOnly ? 'clock' : 'adaptive'; },
     enterRunner(runner, view) {
@@ -1646,14 +1831,26 @@ const Platformer = (() => {
       practiceTempo = bpm;
       invalidate();
     },
-    previewRunner(runner) {
+    previewRunner(runner, locked) {
       const target = CHARACTERS_MENU.options.indexOf(runner);
       // Keep separate clip clocks when the home runner and preview are both visible.
       const players = carousel?.players ?? CHARACTERS_MENU.options.map(option =>
         Object.assign(Object.create(runnerSprite(option)), { clip: null }));
-      carousel = { players, target, position: target, hits: [] };
+      carousel = { players, locked, target, position: target, hits: [] };
       warmPreview();
       placeRunnerDetails();
+      invalidate();
+    },
+    slideReveal(from, to, progress) {
+      carousel.slide = { from, to, progress };
+      carousel.reveal = 0;
+      invalidate();
+    },
+    revealPreview(progress, focus) {
+      carousel.slide = undefined;
+      carousel.focus = focus;
+      carousel.reveal = progress;
+      if (progress === 1) carousel.locked[carousel.target] = false;
       invalidate();
     },
     previewSpacing(x, y) {
@@ -1688,7 +1885,7 @@ const Platformer = (() => {
         frame = null;
       }
     },
-    startRun(startedAt, nextBeat, resumeBeat, followingBeatMs = nextBeat - startedAt, bpmAt = GameRules.bpmAt) {
+    startRun(startedAt, nextBeat, resumeBeat, followingBeatMs = nextBeat - startedAt, bpmAt = GameRules.bpmAt, score, mode) {
       RunnerEffects.reset();
       advanceScene(startedAt);
       hideGroundStrip();
@@ -1709,9 +1906,30 @@ const Platformer = (() => {
       resetTimingCamera();
       beatOrigin = groundDistance - position * layout.beatSpacing;
       run = { beats: firstBeat, startedAt, beatMs, followingBeatMs, bpmAt, rampBeats, position,
+        encounters: encounters.filter(r => r.milestone.taps > score)
+          .map(r => planMilestone(r, score, firstBeat, bpmAt)),
+        classic: mode === 'SPRINT', cadence: 1, // Classic's persisted mode ID
         clockPosition: position, responseDelay: 0, rate: 1, speed: 1,
         cloudOrigin: cloudDistance - position * cloudBeatDistance, confirmedCue: firstBeat - 1, pendingCues: [], pressNudge: 0 };
       invalidate();
+    },
+    startSprint(score, bpmAt) {
+      const now = performance.now();
+      const interval = 60000 / bpmAt();
+      this.startRun(now, now + interval, score ? score + 1 : undefined, interval, bpmAt, score);
+      run.sprint = true;
+    },
+    sprintAction(color, cue, interval, nextInterval) {
+      queueSceneInput(at => {
+        confirmAction(color, cue, at);
+        run.pressNudge = pressCameraTarget(interval / run.beatMs);
+        // Reset the forecast without jumping the runner or changing instantaneous velocity.
+        run.rate = run.speed * nextInterval / run.beatMs;
+        run.startedAt = at;
+        run.beats = run.clockPosition = cue + 1;
+        run.beatMs = run.followingBeatMs = nextInterval;
+        groundUntil = 0;
+      });
     },
     startPi(hints) {
       const now = performance.now();
@@ -1752,7 +1970,15 @@ const Platformer = (() => {
       if ((!run.pi && group?.replace) || !everyBeats || (cueIndex - 1) % everyBeats) return;
       const cue = cues[color];
       if (!cue) return;
-      obstacles.push({ beat: at, depth: layout.lanes[cue.lane], type: obstacleTypes[cue.type] });
+      // The first obstacle drives action timing. Extra lanes only add scenery.
+      const type = obstacleTypes[cue.type];
+      const depth = layout.lanes[cue.lane];
+      obstacles.push({ beat: at, depth, type });
+      if (cue.allLanes) {
+        for (const other of Object.values(layout.lanes)) {
+          if (other !== depth) obstacles.push({ beat: at, depth: other, type });
+        }
+      }
     },
     beat(scheduledAt, nextBeat, followingBeatMs = nextBeat - scheduledAt, tempoChanged = false) {
       if (!run) return;

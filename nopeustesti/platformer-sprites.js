@@ -43,7 +43,7 @@ const PlatformerSprites = (() => {
     }
   }
 
-  function loadFrames(file, count, onReady, grid) {
+  function loadFrames(file, count, onReady, grid, repeatTop = 0) {
     const image = new Image();
     const frames = Array.from({ length: count }, () => ({ image, layers: null, stamps: [] }));
     frameSets.push({ frames, onReady });
@@ -56,6 +56,17 @@ const PlatformerSprites = (() => {
           sprite.height = grid?.height ?? image.naturalHeight;
           sprite.left = index % columns * sprite.width;
           sprite.top = Math.floor(index / columns) * sprite.height;
+          if (repeatTop) {
+            // Extend the pattern once, before tinting and caching the glow.
+            const extended = document.createElement('canvas');
+            extended.width = sprite.width;
+            extended.height = sprite.height + repeatTop;
+            const brush = extended.getContext('2d');
+            brush.drawImage(image, 0, 0, sprite.width, repeatTop, 0, 0, sprite.width, repeatTop);
+            brush.drawImage(image, 0, repeatTop);
+            sprite.image = extended;
+            sprite.height = extended.height;
+          }
           try { sprite.layers = makeLayers(sprite); } catch {
             // Draw the source frame directly if pixel access is restricted.
           }
@@ -69,8 +80,8 @@ const PlatformerSprites = (() => {
     return frames;
   }
 
-  function load(file, onReady) {
-    return loadFrames(file, 1, onReady)[0];
+  function load(file, onReady, repeatTop) {
+    return loadFrames(file, 1, onReady, undefined, repeatTop)[0];
   }
 
   function drawHalo(ctx, paint, blur = glowBlur) {

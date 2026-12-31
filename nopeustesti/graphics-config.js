@@ -8,8 +8,8 @@ const glowOverride = graphicsQuery.get('glow');
 // Isolate glow costs on-device without changing the saved preference.
 const glowScope = graphicsQuery.get('perf') === '1' ? graphicsQuery.get('glowOnly') : null;
 const GRAPHICS_CONFIG = {
-  // Halos default off. Append ?glow=1 to compare the same run with them on.
-  glowEnabled: ['0', '1'].includes(glowOverride) ? glowOverride === '1' : displayPreference('glow', false),
+  // Append ?glow=0 to compare the same run without halos.
+  glowEnabled: ['0', '1'].includes(glowOverride) ? glowOverride === '1' : displayPreference('glow', true),
   glowFor(layer) {
     return this.glowEnabled && (!glowScope || glowScope === layer);
   },

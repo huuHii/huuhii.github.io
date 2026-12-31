@@ -7,7 +7,6 @@
   const banner = document.querySelector('.practice-mode-label');
   const runBar = document.querySelector('.run-bar');
   const barItems = new Map();
-  const coinFormat = new Intl.NumberFormat();
   const { topBar } = GAME_UI;
   for (const [name, value] of Object.entries({
     'top-padding': topBar.topPadding,
@@ -21,6 +20,10 @@
   const plannedColors = [];
   let beatTimer = null, clockTimer = null, session = 0, nextBeat = 0;
   let recoveryTimer = null;
+  const sprintDisplay = document.querySelector('.sprint-display');
+  const sprintTime = sprintDisplay.querySelector('.sprint-time');
+  const sprintProgress = sprintDisplay.querySelector('.sprint-progress');
+  let sprintGoal = 0, sprintFrame, sprintInterval, sprintLitAt;
   let pi = false, decimals, expected, history, slide, cursorDelay;
   const piDisplay = document.querySelector('.pi-display');
   const piHistory = piDisplay.querySelector('.pi-history');
@@ -44,9 +47,10 @@
     Platformer.previewPi(expected, score);
     showPi();
   }
+  let animalRun, discoveries;
   let mode, pace, tempo, peakBpm;
   let initialLives, lifeMode, lives = 0, resumeAt = 0;
-  let runStartedAt = 0, taps = 0, cueAudio = false;
+  let runStartedAt = 0, taps = 0, coinsCollected = 0, cueAudio = false;
   let practiceTempo;
   function element(className, value) {
     const node = document.createElement('span');
@@ -68,6 +72,7 @@
     barItems.clear();
     runBar.replaceChildren();
     for (const item of topBar.items) {
+      if (sprintGoal && (item.id === 'time' || item.id === 'bpm')) continue;
       if (item.id === 'bpm' && (pi || !GameMenu.bpmIndicator)) continue;
       if (item.id === 'lives' && !lifeMode) continue;
       const node = element('game-metric');
@@ -107,7 +112,7 @@
   function renderBarItem(id, value) {
     const item = barItems.get(id);
     if (!item) return;
-    const displayValue = id === 'coins' ? coinFormat.format(Number(value) || 0) : value;
+    const displayValue = id === 'coins' ? formatCoins(Number(value) || 0) : value;
     const text = [item.label, displayValue].filter(part => part !== '' && part != null).join(' ');
     if (item.text.textContent !== text) item.text.textContent = text;
   }
@@ -162,6 +167,11 @@
   }
   function leave() {
     session++;
+    Platformer.resetMilestones();
+    ResultConfetti.stop();
+    cancelAnimationFrame(sprintFrame);
+    sprintDisplay.hidden = true;
+    sprintGoal = 0;
     pi = false;
     piDisplay.hidden = true;
     delete document.documentElement.dataset.piScreen;
@@ -188,11 +198,12 @@
     const failedAt = performance.now();
     clearTimeout(beatTimer);
     GameAudio.stopTone();
-    if (!pi && cueAudio) GameAudio.gameOver();
+    GameAudio.effect('hurt');
     ScreenText.clear();
     const timeMs = failedAt - runStartedAt;
     if (lifeMode) lives--;
-    const final = lives === 0;
+    const final = !sprintGoal && lives === 0;
+    if (final && !pi && cueAudio) GameAudio.gameOver();
     let newHighscore = false;
     if (!practice) {
       newHighscore = GameRecords.saveLife({ mode, pace: pace?.id, lives: pi ? initialLives - lives : initialLives,
@@ -202,10 +213,11 @@
     if (!final) {
       phase = 'recovering';
       queue.length = plannedColors.length = 0;
-      if (!pi) beats--; // Replace the interrupted cue.
+      if (!pi && !sprintGoal) beats--; // Replace the interrupted cue.
       const delay = Math.max(0, GAME_RULES.lifeRecoverySeconds * 1000);
       Platformer.trip(delay);
-      if (!pi) GameLights.gameOver(() => {});
+      if (sprintGoal) GameLights.all(false);
+      else if (!pi) GameLights.gameOver(() => {});
       resumeAt = failedAt + delay;
       scheduleResume();
       return;
@@ -221,6 +233,7 @@
           GameButtons.setMenuFeedback(true);
           phase = 'practice-result';
           ScreenText.show(String(score), 'static', { variant: 'score' });
+          Platformer.showResultPass();
           renderFooter(true);
           GameLights.standby();
         }, Math.max(0, failedAt + tripMs - performance.now()));
@@ -236,8 +249,8 @@
         piDisplay.hidden = true;
         delete document.documentElement.dataset.piScreen;
         const result = pi ? { score, decimal: '#' + (score + 1) + ' = ' + expected, timeMs }
-          : { mode, pace: pace?.title, score, speed: Math.round(peakBpm), timeMs };
-        GameMenu.showRunResults({ ...result, newHighscore }, continueToLobby);
+          : { mode, pace: pace?.title, score, speed: Math.round(peakBpm), timeMs, coinsCollected };
+        GameMenu.showRunResults({ ...result, newHighscore, rare: animalRun.rare }, continueToLobby);
       }, revealMs);
       recoveryTimer = setTimeout(recoverRunner, Math.max(tripMs, revealMs));
     }
@@ -250,6 +263,7 @@
       GameLights.cancel();
       phase = 'playing';
       if (pi) { startPiWorld(); return; }
+      if (sprintGoal) { startSprint(true); return; }
       nextBeat = performance.now();
       ScreenText.show(String(score), 'static', { variant: 'score' });
       beat(true);
@@ -258,14 +272,58 @@
   function continueToLobby(fromButton = false) {
     if (phase !== 'result') return;
     phase = 'idle';
-    GameMenu.returnFromResults(fromButton === true);
+    if (discoveries.length && recoveryTimer !== null) recoverRunner();
+    GameMenu.returnFromResults(fromButton === true, discoveries);
     GameLights.standby();
+  }
+  function nextColor() {
+    const candidates = colors.filter(color => color !== lastColor);
+    lastColor = candidates[Math.floor(Math.random() * candidates.length)];
+    return lastColor;
+  }
+  function tickSprint() {
+    sprintTime.textContent = formatSprintTime(performance.now() - runStartedAt);
+    sprintFrame = requestAnimationFrame(tickSprint);
+  }
+  function startSprint(resuming = false) {
+    if (!resuming) sprintInterval = 350;
+    beats = score;
+    Platformer.startSprint(score, () => 60000 / sprintInterval);
+    if (!resuming) {
+      ScreenText.clear();
+      sprintDisplay.hidden = false;
+      runStartedAt = performance.now();
+      tickSprint();
+    }
+    sprintCue();
+  }
+  function sprintCue() {
+    planColors(1);
+    const color = plannedColors.shift();
+    beats++;
+    sprintLitAt = performance.now();
+    queue.push(color);
+    GameLights.all(false);
+    GameButtons.setLit(color, true);
+    if (cueAudio) GameAudio.tone(GameButtons.toneColor(color), taps === 0);
+    sprintProgress.textContent = score + '/' + sprintGoal;
+    planColors(Math.min(OBSTACLE_SETTINGS.previewBeats, sprintGoal - beats));
+  }
+  function finishSprint() {
+    const timeMs = performance.now() - runStartedAt;
+    phase = 'result';
+    cancelAnimationFrame(sprintFrame);
+    sprintDisplay.hidden = true;
+    GameLights.all(false);
+    GameAudio.stopTone();
+    Platformer.endRun();
+    const newHighscore = GameRecords.saveLife({ mode, lives: 0, score, taps, timeMs, final: true });
+    GameButtons.setMenuFeedback(true);
+    GameMenu.showRunResults({ mode, score, timeMs, newHighscore }, continueToLobby);
   }
   function planColors(count) {
     while (plannedColors.length < count) {
-      const candidates = colors.filter(color => color !== lastColor);
-      lastColor = candidates[Math.floor(Math.random() * candidates.length)];
-      plannedColors.push(lastColor);
+      plannedColors.push(nextColor());
       const ahead = plannedColors.length;
       Platformer.planBeat(beats + ahead, GameButtons.actionColor(lastColor), score + queue.length + ahead, beats + ahead);
     }
@@ -287,9 +345,9 @@
     nextBeat += 60000 / tempo.bpmAt(beats + 1);
     const followingBeatMs = 60000 / tempo.bpmAt(beats + 2);
     if (resuming) {
-      Platformer.startRun(scheduledBeat, nextBeat, beats + 1, followingBeatMs, tempo.bpmAt);
+      Platformer.startRun(scheduledBeat, nextBeat, beats + 1, followingBeatMs, tempo.bpmAt, score, mode);
     } else if (!beats) {
-      Platformer.startRun(scheduledBeat, nextBeat, undefined, followingBeatMs, tempo.bpmAt);
+      Platformer.startRun(scheduledBeat, nextBeat, undefined, followingBeatMs, tempo.bpmAt, score, mode);
       ScreenText.show('GO!', 'static');
       if (!practice) tickClock();
     } else {
@@ -301,7 +359,7 @@
     const litAt = performance.now();
     GameButtons.setLit(color, true);
     queue.push(color);
-    if (cueAudio) GameAudio.tone(GameButtons.toneColor(color));
+    if (cueAudio) GameAudio.tone(GameButtons.toneColor(color), !resuming && beats === 0);
     Platformer.cueLit(litAt);
     beats++;
     renderFooter();
@@ -320,6 +378,13 @@
     mode = isPractice ? 'PRACTICE' : GameMenu.gameMode;
     pace = selectedPace;
     pi = mode === 'PI CODE';
+    sprintGoal = mode === 'REACTION' ? GameMenu.sprintDistance : 0;
+    discoveries = [];
+    const options = CHARACTERS_MENU.options.filter(r => !sprintGoal || r.milestone.taps <= sprintGoal);
+    animalRun = !isPractice && !pi
+      ? planAnimalRun(options, id => GameRecords.discoveredRunner(id))
+      : { encounters: [] };
+    Platformer.setEncounters(animalRun.encounters);
     GameMenu.prepareForGame(isPractice);
     practice = isPractice;
     lives = initialLives = practice ? 0 : GameMenu.lives;
@@ -328,6 +393,7 @@
     score = startingScore;
     beats = 0;
     taps = 0;
+    coinsCollected = 0;
     lastColor = null;
     plannedColors.length = 0;
     tempo = GameRules.createTempo(mode, pace, startingScore);
@@ -355,13 +421,16 @@
     const token = session;
     const { holdSeconds } = GAME_COUNTDOWN;
     function showReady() {
+      if (cueAudio) GameAudio.countdown();
       ScreenText.show('READY', 'scroll-stop', { onComplete() {
         GameLights.ready(holdSeconds, () => {
+          if (cueAudio) GameAudio.countdown();
           ScreenText.show('SET', 'static');
           beatTimer = setTimeout(() => {
             phase = 'playing';
             nextBeat = runStartedAt = performance.now();
-            beat();
+            if (sprintGoal) startSprint();
+            else beat();
           }, holdSeconds * 1000);
         });
       } });
@@ -379,7 +448,9 @@
   }
   document.addEventListener('game-start-request', event => start(false, 0, event.detail?.pace));
   document.addEventListener('practice-start-request', event => start(true, event.detail.startingSpeed));
+  document.addEventListener('coin-bonus', () => renderBarItem('coins', GameRecords.coins));
   document.addEventListener('coins-collected', event => {
+    coinsCollected += event.detail.count;
     renderBarItem('coins', GameRecords.addCoins(event.detail.count));
   });
   document.addEventListener('game-button-press', event => {
@@ -403,14 +474,32 @@
     if (!queue.length) return;
     if (event.detail.color !== queue[0]) { fail(); return; }
     queue.shift();
-    Platformer.act(GameButtons.actionColor(event.detail.color), beats - queue.length);
     score++;
+    const passed = animalRun.encounters.filter(r => r.milestone.taps === score);
+    if (passed.length) {
+      // The final Reaction tap ends the scene before another animation frame.
+      Platformer.recordPass(passed.at(-1).id);
+      discoveries.push(...GameRecords.discoverRunners(passed.map(r => r.id)));
+    }
+    if (sprintGoal) {
+      if (score === sprintGoal) finishSprint();
+      else {
+        // Bound the influence of a pause or an unusually quick tap.
+        const interval = performance.now() - sprintLitAt;
+        const sample = Math.max(100, sprintInterval * 0.5, Math.min(1200, sprintInterval * 1.6, interval));
+        sprintInterval += (sample - sprintInterval) * 0.25;
+        Platformer.sprintAction(GameButtons.actionColor(event.detail.color), beats, interval, sprintInterval);
+        sprintCue();
+      }
+      return;
+    }
+    Platformer.act(GameButtons.actionColor(event.detail.color), beats - queue.length);
     if (!skipHitScoreDisplay) ScreenText.show(String(score), 'static', { variant: 'score' });
   });
   document.addEventListener('visibilitychange', () => {
     if (phase === 'recovering') { scheduleResume(); return; }
     if (!document.hidden) return;
-    if (phase === 'playing' && !pi) fail();
+    if (phase === 'playing' && !pi && !sprintGoal) fail();
     if (phase === 'ready') {
       leave();
       GameMenu.restoreAfterReady();

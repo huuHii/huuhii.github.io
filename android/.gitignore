@@ -1,0 +1,10 @@
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+update-url.txt
+*.p12
+*.iml
+*.jks
+*.keystore

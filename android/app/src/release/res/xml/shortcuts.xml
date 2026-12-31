@@ -1,0 +1,7 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="updates" android:shortcutShortLabel="@string/updates">
+        <intent android:action="com.huuhii.nopeustesti.UPDATES"
+            android:targetPackage="com.huuhii.nopeustesti"
+            android:targetClass="com.huuhii.nopeustesti.MainActivity" />
+    </shortcut>
+</shortcuts>

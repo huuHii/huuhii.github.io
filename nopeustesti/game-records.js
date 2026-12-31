@@ -1,6 +1,7 @@
 const GameRecords = (() => {
   const key = 'nopeustesti.records.v1';
-  const profileDataVersion = 3;
+  const profileDataVersion = 5;
+  const byName = new Intl.Collator(undefined, { sensitivity: 'base' });
   const profileNameLimit = 20;
   const count = value => Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
   function read(key) {
@@ -10,7 +11,7 @@ const GameRecords = (() => {
     try { return JSON.parse(value); } catch { return null; }
   }
   function statistics(saved) {
-    return Object.fromEntries(['runs', 'score', 'totalTaps', 'totalTimeMs', 'totalDeaths']
+    return Object.fromEntries(['runs', 'score', 'totalTaps', 'totalTimeMs', 'totalDeaths', 'totalCoins']
       .map(metric => [metric, count(saved?.[metric])]));
   }
   function newProfile(name) {
@@ -22,6 +23,7 @@ const GameRecords = (() => {
   function profileData(profile) {
     return {
       ...profile, preferences: profile.preferences ?? {}, totals: statistics(profile.totals),
+      discoveredRunners: runnerUnlocks(profile.discoveredRunners),
       coins: count(profile.coins), unlockedRunners: runnerUnlocks(profile.unlockedRunners),
       unlockedThemes: runnerUnlocks(profile.unlockedThemes)
     };
@@ -63,6 +65,19 @@ const GameRecords = (() => {
       if (preferences['settings.gameMode'] === 'CLASSIC') {
         preferences['settings.gameMode'] = Number(oldLives) > 1 ? 'MARATHON' : 'SPRINT';
       }
+    }
+  }
+  if ((saved?.profileDataVersion ?? 0) < 4) {
+    for (const profile of profiles) profile.totals.totalCoins = profile.coins;
+  }
+
+  if ((saved?.profileDataVersion ?? 0) < 5) {
+    // Keep each player's equipped theme when the starter palettes become paid.
+    const formerlyFree = new Set(['ahlman', 'ocean', 'jungle', 'lemon', 'nebula', 'bubblegum',
+      'bumblebee', 'watermelon', 'joker', 'byte']);
+    for (const { preferences, unlockedThemes } of profiles) {
+      const id = preferences.theme;
+      if (formerlyFree.has(id) && !unlockedThemes.includes(id)) unlockedThemes.push(id);
     }
   }
 
@@ -138,7 +153,7 @@ const GameRecords = (() => {
       return profile.customName ?? (profile.name !== defaultProfileName);
     },
     get activeProfileId() { return activeProfileId; },
-    get profiles() { return profiles.map(({ id, name }) => ({ id, name })); },
+    get profiles() { return profiles.map(({ id, name }) => ({ id, name })).sort((a, b) => byName.compare(a.name, b.name)); },
     profileNameLimit,
     preference(id) { return activeProfile().preferences[id] ?? null; },
     setPreference(id, value) {
@@ -175,12 +190,26 @@ const GameRecords = (() => {
     },
     addCoins(amount) {
       const profile = activeProfile();
-      profile.coins += count(amount);
+      const collected = count(amount);
+      profile.coins += collected;
+      profile.totals.totalCoins += collected;
       persist();
       return profile.coins;
     },
     ownsRunner(id) { return activeProfile().unlockedRunners.includes(id); },
-    unlockRunner(id, amount) { return unlock('unlockedRunners', id, amount); },
+    discoveredRunner(id) {
+      return this.ownsRunner(id) || activeProfile().discoveredRunners.includes(id);
+    },
+    discoverRunners(ids) {
+      const profile = activeProfile();
+      const fresh = ids.filter(id => !this.discoveredRunner(id));
+      if (!fresh.length) return [];
+      const updated = { ...profile, discoveredRunners: [...profile.discoveredRunners, ...fresh] };
+      return updateProfiles(profiles.map(p => p === profile ? updated : p), profile.id) ? fresh : [];
+    },
+    unlockRunner(id, amount) {
+      return this.discoveredRunner(id) && unlock('unlockedRunners', id, amount);
+    },
     ownsTheme(id) { return activeProfile().unlockedThemes.includes(id); },
     unlockTheme(id, amount) { return unlock('unlockedThemes', id, amount); },
     resetUnlocks() {
@@ -188,21 +217,44 @@ const GameRecords = (() => {
       const preferences = { ...profile.preferences };
       delete preferences.runner;
       if (profile.unlockedThemes.includes(preferences.theme)) delete preferences.theme;
-      const updated = { ...profile, preferences, unlockedRunners: [], unlockedThemes: [] };
+      const updated = { ...profile, preferences, discoveredRunners: [], unlockedRunners: [], unlockedThemes: [] };
       return updateProfiles(profiles.map(player => player === profile ? updated : player), profile.id);
     },
+    sprintBest(distance) {
+      return activeProfile().sprintBestMs?.[distance];
+    },
     leaderboard(mode, lives, pace) {
+      if (mode === 'REACTION') {
+        return profiles.map(profile => ({
+          profileId: profile.id, profile: profile.name,
+          timeMs: profile.sprintBestMs?.[pace], date: profile.sprintBestDates?.[pace]
+        })).filter(entry => Number.isFinite(entry.timeMs))
+          .sort((a, b) => a.timeMs - b.timeMs)
+          .slice(0, HIGHSCORES_MENU.entryLimit);
+      }
       return rank(mode, lives, pace).slice(0, HIGHSCORES_MENU.entryLimit)
         .map(entry => ({ ...entry, profile: resolveName(entry) }));
     },
     get statistics() {
       const totals = activeProfile().totals;
-      return { ...totals, averageScore: totals.runs ? totals.score / totals.runs : 0 };
+      return { ...totals, personalBest: this.highscore, averageScore: totals.runs ? totals.score / totals.runs : 0 };
     },
     saveLife({ mode, lives, pace, score, taps, timeMs, final }) {
       const profile = activeProfile();
       let newHighscore = false;
-      if (final || mode === 'PI CODE') {
+      if (mode === 'REACTION') {
+        // Sprint records are fastest finishes per distance, separate from tap rankings.
+        if (final) {
+          const times = profile.sprintBestMs ??= {};
+          const elapsed = count(timeMs);
+          newHighscore = times[score] == null || elapsed < times[score];
+          if (newHighscore) {
+            times[score] = elapsed;
+            profile.sprintBestDates ??= {};
+            profile.sprintBestDates[score] = new Date().toISOString();
+          }
+        }
+      } else if (final || mode === 'PI CODE') {
         const personalBest = entries.findIndex(entry =>
           entry.profileId === profile.id && entry.mode === mode && entry.lives === lives && entry.pace === pace);
         if (personalBest < 0 || score > entries[personalBest].score) {
@@ -213,7 +265,7 @@ const GameRecords = (() => {
         }
       }
       const totals = profile.totals;
-      totals.totalDeaths++;
+      if (mode !== 'REACTION' || !final) totals.totalDeaths++;
       if (final) {
         totals.runs++;
         totals.score += score;

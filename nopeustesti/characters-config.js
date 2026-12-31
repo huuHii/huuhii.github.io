@@ -1,7 +1,11 @@
 const CHARACTERS_MENU = {
   title: '',
   caption: '',
-  options: CHARACTER_CONFIG,
+  options: SPEED_MILESTONES.map(milestone => {
+    const runner = CHARACTER_CONFIG.find(option => option.name === milestone.animal);
+    if (!runner) throw new Error(`Missing character for ${milestone.animal}`);
+    return { ...runner, milestone };
+  }),
   defaultId: 'snail',
   carousel: {
     durationMs: 340, feet: .79, scale: 1.12, maxHeight: .32, maxWidth: .33,

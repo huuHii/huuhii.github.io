@@ -31,9 +31,21 @@ const screenFontsReady = Promise.allSettled(
     .map(font => document.fonts.load(`16px '${font}'`))
 );
 
+function formatSprintTime(timeMs) {
+  const ms = Math.floor(timeMs);
+  const minutes = Math.floor(ms / 60000);
+  const seconds = String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+  return (minutes ? minutes + ':' : '') + seconds + ':' + String(Math.floor(ms % 1000 / 10)).padStart(2, '0');
+}
+
 function formatRunTime(timeMs) {
   const seconds = Math.floor(timeMs / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+const coinNumberFormat = new Intl.NumberFormat('de-DE');
+function formatCoins(amount) {
+  return coinNumberFormat.format(amount);
 }
 
 (() => {

@@ -1,4 +1,4 @@
-function bindScreenControls(screen, currentView, navigate, tap, drag, swipe, settingsGesture) {
+function bindScreenControls(screen, currentView, navigate, tap, drag, swipe, settingsGesture, homeHold) {
   const config = SCREEN_CONTROLS;
   function overText(x, y) {
     // HUD labels can be transparent to pointer events.
@@ -20,13 +20,22 @@ function bindScreenControls(screen, currentView, navigate, tap, drag, swipe, set
       if (start) cancel({ pointerId: start.id });
       return;
     }
-    if (!view || event.button !== 0 || event.target.closest('button, input, .scores-viewport')) return;
+    if (!view || event.button !== 0 || event.target.closest('button, input')) return;
+    if (view === 'profiles' && event.target.closest('.lobby-top')) return;
     start = { id: event.pointerId, x: event.clientX, y: event.clientY, view, target: event.target, moved: false };
+    if (view === 'home' && (!event.target.closest('.camera-hint') || event.target.closest('.lobby-item-play'))) {
+      const gesture = start;
+      start.holdTimer = setTimeout(() => {
+        if (start === gesture && !gesture.moved && currentView() === 'home' && !document.hidden && homeHold()) {
+          start = undefined;
+        }
+      }, PRACTICE_MENU.holdMs);
+    }
     if (view === 'settings') {
       start.settings = settingsGesture(start.x, start.y);
       start.samples = [{ point: start.y, time: event.timeStamp }];
     }
-    if (view === 'characters' || view === 'themes') {
+    if (view === 'characters' || view === 'themes' || view === 'profiles') {
       const rect = screen.getBoundingClientRect();
       const spacing = drag.spacing((start.x - rect.left) / rect.width, (start.y - rect.top) / rect.height);
       if (spacing) {
@@ -43,6 +52,7 @@ function bindScreenControls(screen, currentView, navigate, tap, drag, swipe, set
     const dx = event.clientX - start.x, dy = event.clientY - start.y;
     if (!start.moved && Math.hypot(dx, dy) > config.tapSlop) {
       if (start.settings && Math.abs(dx) >= Math.abs(dy) && Math.abs(dx) < config.axisRatio * Math.abs(dy)) return;
+      clearTimeout(start.holdTimer);
       start.moved = true;
       if (start.settings && Math.abs(dx) > Math.abs(dy)) {
         start.adjustX = start.x;
@@ -70,15 +80,18 @@ function bindScreenControls(screen, currentView, navigate, tap, drag, swipe, set
   screen.addEventListener('pointermove', track);
   function cancel(event) {
     if (event.pointerId !== start?.id) return;
+    clearTimeout(start.holdTimer);
     if (!start.settings && (start.caught || start.origin !== undefined) && currentView() === start.view) drag.release(0);
     start = undefined;
   }
   screen.addEventListener('pointercancel', cancel);
   screen.addEventListener('lostpointercapture', cancel);
+  screen.addEventListener('contextmenu', event => event.preventDefault());
   screen.addEventListener('pointerup', event => {
     if (event.pointerId !== start?.id) return;
     track(event);
     if (!start) return;
+    clearTimeout(start.holdTimer);
     const { x, y, target, view, moved, origin, samples, pitch, caught, settings, adjustX } = start;
     start = undefined;
     if (currentView() !== view || adjustX !== undefined) return;
@@ -110,9 +123,15 @@ function bindScreenControls(screen, currentView, navigate, tap, drag, swipe, set
       if (shortcut) return navigate(shortcut.dataset.navigate);
       const edge = target.closest('[data-edge]');
       if (edge) return swipe(edge.dataset.edge);
+      const adjustment = target.closest('[data-setting-adjust]');
+      if (settings && adjustment) return navigate(adjustment.dataset.settingAdjust);
       if (settings && settings.tap() !== false) return;
       const rect = screen.getBoundingClientRect();
       const u = (x - rect.left) / rect.width, v = (y - rect.top) / rect.height;
+      if (view === 'highscores') {
+        if (u <= .15 || u >= .85) return swipe(u < .5 ? 'left' : 'right');
+        if (target.closest('.scores-viewport')) return;
+      }
       if (tap(u, v)) return;
       const distance = Math.min(u, 1 - u, v, 1 - v);
       if (distance > .15 || overText(x, y)) return;
@@ -125,7 +144,8 @@ function bindScreenControls(screen, currentView, navigate, tap, drag, swipe, set
     }
     if (Math.max(ax, ay) < config.swipeDistance || Math.max(ax, ay) < config.axisRatio * Math.min(ax, ay)) return;
     const direction = ax > ay ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
-    if ((view === 'characters' || view === 'themes') && ay >= ax) return;
+    if ((view === 'characters' || view === 'themes' || view === 'profiles') && ay >= ax) return;
+    if (view === 'highscores' && target.closest('.scores-viewport') && ay >= ax) return;
     if (settings) return;
     swipe(config.swipes[direction]);
   });

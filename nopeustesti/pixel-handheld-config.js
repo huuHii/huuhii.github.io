@@ -21,6 +21,27 @@ const PIXEL_HANDHELD_CONFIG = {
       { width: 1, color: '#5a2a26' }
     ]
   },
+  vents: {
+    pixelSize: 2,
+    referenceShortSide: 850, // Viewport short side in CSS pixels at the configured pixelSize.
+    hole: {
+      width: 9, height: 9, radius: 3,
+      darkness: .58, // Blend the shell palette towards black.
+      bevel: { width: 1, angle: 90, highlight: .45, shadow: .55 },
+      innerShadow: { depth: 2, strength: .55 }
+    },
+    formation: {
+      holesPerRow: [8, 8, 8], // One entry per row, from top to bottom.
+      gapX: 4, gapY: 5,
+      rowShift: 13 // Shift towards the screen on each successive row.
+    },
+    placement: {
+      screenGap: 30, // Distance from either screen edge in scaled artwork pixels.
+      y: .60, // Relative to screen height, from its top.
+      clearance: 12, // Minimum gap in scaled artwork pixels from the shell edge.
+      minScale: .65 // Hide the pair when there is too little side space.
+    }
+  },
   outerBorder: {
     outsideColor: GAME_THEMES[0].handheldBg,
     pixelSize: 2, radius: 25,
